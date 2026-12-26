@@ -1,7 +1,9 @@
+import ActivityKit
 import Combine
 import CoreLocation
 import Foundation
 import UserNotifications
+import WidgetKit
 
 struct PrayerTime: Identifiable, Equatable {
     let name: String
@@ -44,6 +46,33 @@ final class PrayerService: NSObject, ObservableObject {
     @Published var prayerAlertsEnabled: Bool {
         didSet { UserDefaults.standard.set(prayerAlertsEnabled, forKey: "prayerAlerts"); reschedule() }
     }
+    /// تنبيه قبل الصلاة بخمس دقائق.
+    @Published var prePrayerAlertsEnabled: Bool {
+        didSet { UserDefaults.standard.set(prePrayerAlertsEnabled, forKey: "prePrayerAlerts"); reschedule() }
+    }
+    /// تشغيل الأذان بصوت المؤذن المختار عند دخول الوقت والتطبيق مفتوح.
+    @Published var adhanEnabled: Bool {
+        didSet { UserDefaults.standard.set(adhanEnabled, forKey: "adhanEnabled") }
+    }
+    @Published var selectedAdhanID: String {
+        didSet { UserDefaults.standard.set(selectedAdhanID, forKey: "selectedAdhanID") }
+    }
+    @Published var kahfAlertEnabled: Bool {
+        didSet { UserDefaults.standard.set(kahfAlertEnabled, forKey: "kahfAlert"); reschedule() }
+    }
+    @Published var duhaAlertEnabled: Bool {
+        didSet { UserDefaults.standard.set(duhaAlertEnabled, forKey: "duhaAlert"); reschedule() }
+    }
+    @Published var qiyamAlertEnabled: Bool {
+        didSet { UserDefaults.standard.set(qiyamAlertEnabled, forKey: "qiyamAlert"); reschedule() }
+    }
+    /// مؤقّت الصلاة على شاشة القفل (Live Activity).
+    @Published var liveActivityEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(liveActivityEnabled, forKey: "liveActivityEnabled")
+            if liveActivityEnabled { startLiveActivityIfNeeded() } else { stopLiveActivities() }
+        }
+    }
     @Published var adhkarAlertsEnabled: Bool {
         didSet { UserDefaults.standard.set(adhkarAlertsEnabled, forKey: "adhkarAlerts"); reschedule() }
     }
@@ -53,12 +82,23 @@ final class PrayerService: NSObject, ObservableObject {
 
     private let manager = CLLocationManager()
     private var upcomingDays: [[PrayerTime]] = []
+    private var yesterdayTimes: [PrayerTime] = []
     private var lastFetchDay: Date?
+    private var adhanTimer: Timer?
+    private var lastAnnouncedPrayerID: String?
+    private var lastSnapshotKey: String?
 
     override init() {
         authorizationStatus = manager.authorizationStatus
         methodID = UserDefaults.standard.object(forKey: "prayerMethodID") as? Int ?? 4
         prayerAlertsEnabled = UserDefaults.standard.object(forKey: "prayerAlerts") as? Bool ?? true
+        prePrayerAlertsEnabled = UserDefaults.standard.object(forKey: "prePrayerAlerts") as? Bool ?? true
+        adhanEnabled = UserDefaults.standard.object(forKey: "adhanEnabled") as? Bool ?? true
+        selectedAdhanID = UserDefaults.standard.string(forKey: "selectedAdhanID") ?? AdhanVoice.all[0].id
+        liveActivityEnabled = UserDefaults.standard.object(forKey: "liveActivityEnabled") as? Bool ?? true
+        kahfAlertEnabled = UserDefaults.standard.object(forKey: "kahfAlert") as? Bool ?? true
+        duhaAlertEnabled = UserDefaults.standard.object(forKey: "duhaAlert") as? Bool ?? false
+        qiyamAlertEnabled = UserDefaults.standard.object(forKey: "qiyamAlert") as? Bool ?? false
         adhkarAlertsEnabled = UserDefaults.standard.object(forKey: "adhkarAlerts") as? Bool ?? true
         afterPrayerAlertsEnabled = UserDefaults.standard.object(forKey: "afterPrayerAlerts") as? Bool ?? true
         super.init()
@@ -82,6 +122,17 @@ final class PrayerService: NSObject, ObservableObject {
         return nil
     }
 
+    /// آخر صلاة دخل وقتها (الفائتة).
+    var previousPrayer: PrayerTime? {
+        let now = Date()
+        let all = (yesterdayTimes + todayTimes).filter { $0.isPrayer && $0.date <= now }
+        return all.max(by: { $0.date < $1.date })
+    }
+
+    var selectedAdhanVoice: AdhanVoice {
+        AdhanVoice.voice(id: selectedAdhanID)
+    }
+
     var qiblaBearing: Double? {
         guard let location else { return nil }
         let kaabaLat = 21.422487 * .pi / 180
@@ -97,6 +148,7 @@ final class PrayerService: NSObject, ObservableObject {
     }
 
     func start() {
+        startAdhanTimer()
         Task { await refreshNotificationStatus() }
         if authorizationStatus == .authorizedWhenInUse || authorizationStatus == .authorizedAlways {
             manager.requestLocation()
@@ -154,22 +206,26 @@ final class PrayerService: NSObject, ObservableObject {
         defer { isLoading = false }
 
         let calendar = Calendar.current
-        var days: [[PrayerTime]] = []
-        for offset in 0..<7 {
+        var byOffset: [Int: [PrayerTime]] = [:]
+        // أمس أيضًا حتى تظهر الصلاة الفائتة قبل فجر اليوم.
+        for offset in -1..<7 {
             guard let day = calendar.date(byAdding: .day, value: offset, to: Date()) else { continue }
             if let times = await fetchDay(day, location: location) {
-                days.append(times)
+                byOffset[offset] = times
             }
         }
-        guard let today = days.first else {
+        guard byOffset[0] != nil else {
             errorMessage = "تعذّر جلب مواقيت الصلاة، تأكد من الإنترنت وحاول مرة أخرى."
             return
         }
-        todayTimes = today
-        upcomingDays = days
-        tomorrowFajr = days.count > 1 ? days[1].first(where: { $0.name == "الفجر" })?.date : nil
+        yesterdayTimes = byOffset[-1] ?? []
+        todayTimes = byOffset[0] ?? []
+        upcomingDays = (0..<7).compactMap { byOffset[$0] }
+        tomorrowFajr = byOffset[1]?.first(where: { $0.name == "الفجر" })?.date
         lastFetchDay = Date()
         reschedule()
+        updateWidgetSnapshot()
+        startLiveActivityIfNeeded()
     }
 
     private func fetchDay(_ day: Date, location: CLLocation) async -> [PrayerTime]? {
@@ -232,59 +288,221 @@ final class PrayerService: NSObject, ObservableObject {
             let ours = pending.map(\.identifier).filter { $0.hasPrefix("radio-") }
             center.removePendingNotificationRequests(withIdentifiers: ours)
 
+            // نجمع كل التنبيهات ثم نرتبها زمنيًا ونأخذ أقرب 60
+            // (حد iOS هو 64 تنبيهًا معلقًا)، حتى لا يضيع تنبيه قريب
+            // بسبب تنبيهات أبعد منه.
+            struct PendingAlert {
+                let id: String
+                let title: String
+                let body: String
+                let date: Date
+            }
+            var alerts: [PendingAlert] = []
             let now = Date()
-            var scheduled = 0
-            let limit = 60 // iOS allows 64 pending local notifications.
 
             for dayTimes in upcomingDays {
                 for prayer in dayTimes where prayer.isPrayer {
-                    if prayerAlertsEnabled, prayer.date > now, scheduled < limit {
-                        addNotification(
+                    if prePrayerAlertsEnabled {
+                        let preDate = prayer.date.addingTimeInterval(-5 * 60)
+                        if preDate > now {
+                            alerts.append(PendingAlert(
+                                id: "radio-pre-\(Int(prayer.date.timeIntervalSince1970))",
+                                title: "صلاة \(prayer.name) بعد 5 دقائق",
+                                body: "استعد لصلاة \(prayer.name)، تقبل الله منا ومنك.",
+                                date: preDate
+                            ))
+                        }
+                    }
+                    if prayerAlertsEnabled, prayer.date > now {
+                        alerts.append(PendingAlert(
                             id: "radio-prayer-\(Int(prayer.date.timeIntervalSince1970))",
                             title: "حان الآن وقت صلاة \(prayer.name)",
                             body: "حيّ على الصلاة، حيّ على الفلاح.",
                             date: prayer.date
-                        )
-                        scheduled += 1
+                        ))
                     }
                     if afterPrayerAlertsEnabled {
                         let afterDate = prayer.date.addingTimeInterval(15 * 60)
-                        if afterDate > now, scheduled < limit {
-                            addNotification(
+                        if afterDate > now {
+                            alerts.append(PendingAlert(
                                 id: "radio-after-\(Int(prayer.date.timeIntervalSince1970))",
                                 title: "أذكار ما بعد صلاة \(prayer.name)",
                                 body: "استغفر الله ثلاثًا، وسبّح الله ثلاثًا وثلاثين.",
                                 date: afterDate
-                            )
-                            scheduled += 1
+                            ))
                         }
+                    }
+                }
+                if kahfAlertEnabled,
+                   let fajr = dayTimes.first(where: { $0.name == "الفجر" }),
+                   Calendar.current.component(.weekday, from: fajr.date) == 6 {
+                    // الجمعة: تنبيه سورة الكهف بعد الفجر بساعة.
+                    let kahfDate = fajr.date.addingTimeInterval(60 * 60)
+                    if kahfDate > now {
+                        alerts.append(PendingAlert(
+                            id: "radio-kahf-\(Int(kahfDate.timeIntervalSince1970))",
+                            title: "سورة الكهف · يوم الجمعة",
+                            body: "من قرأ سورة الكهف يوم الجمعة أضاء له من النور ما بين الجمعتين.",
+                            date: kahfDate
+                        ))
+                    }
+                }
+                if duhaAlertEnabled,
+                   let sunrise = dayTimes.first(where: { $0.name == "الشروق" }) {
+                    // الضحى بعد الشروق بنحو 25 دقيقة.
+                    let duhaDate = sunrise.date.addingTimeInterval(25 * 60)
+                    if duhaDate > now {
+                        alerts.append(PendingAlert(
+                            id: "radio-duha-\(Int(duhaDate.timeIntervalSince1970))",
+                            title: "صلاة الضحى",
+                            body: "صلاة الأوابين حين ترمض الفصال، ركعتان تجزئان عن صدقات يومك.",
+                            date: duhaDate
+                        ))
                     }
                 }
                 if adhkarAlertsEnabled {
                     if let fajr = dayTimes.first(where: { $0.name == "الفجر" }) {
                         let morning = fajr.date.addingTimeInterval(30 * 60)
-                        if morning > now, scheduled < limit {
-                            addNotification(
+                        if morning > now {
+                            alerts.append(PendingAlert(
                                 id: "radio-adhkar-morning-\(Int(morning.timeIntervalSince1970))",
                                 title: "أذكار الصباح",
                                 body: "ابدأ يومك بذكر الله، افتح التطبيق لقراءة أذكار الصباح.",
                                 date: morning
-                            )
-                            scheduled += 1
+                            ))
                         }
                     }
                     if let asr = dayTimes.first(where: { $0.name == "العصر" }) {
                         let evening = asr.date.addingTimeInterval(30 * 60)
-                        if evening > now, scheduled < limit {
-                            addNotification(
+                        if evening > now {
+                            alerts.append(PendingAlert(
                                 id: "radio-adhkar-evening-\(Int(evening.timeIntervalSince1970))",
                                 title: "أذكار المساء",
                                 body: "اختم يومك بذكر الله، افتح التطبيق لقراءة أذكار المساء.",
                                 date: evening
-                            )
-                            scheduled += 1
+                            ))
                         }
                     }
+                }
+            }
+
+            if qiyamAlertEnabled {
+                // قيام الليل: بداية الثلث الأخير من الليل
+                // (من المغرب إلى فجر اليوم التالي).
+                for index in upcomingDays.indices.dropLast() {
+                    guard let maghrib = upcomingDays[index].first(where: { $0.name == "المغرب" }),
+                          let nextFajr = upcomingDays[index + 1].first(where: { $0.name == "الفجر" })
+                    else { continue }
+                    let nightLength = nextFajr.date.timeIntervalSince(maghrib.date)
+                    let qiyamDate = maghrib.date.addingTimeInterval(nightLength * 2 / 3)
+                    if qiyamDate > now {
+                        alerts.append(PendingAlert(
+                            id: "radio-qiyam-\(Int(qiyamDate.timeIntervalSince1970))",
+                            title: "قيام الليل · الثلث الأخير",
+                            body: "ينزل ربنا إلى السماء الدنيا فيقول: من يدعوني فأستجيب له؟",
+                            date: qiyamDate
+                        ))
+                    }
+                }
+            }
+
+            for alert in alerts.sorted(by: { $0.date < $1.date }).prefix(60) {
+                addNotification(id: alert.id, title: alert.title, body: alert.body, date: alert.date)
+            }
+        }
+    }
+
+    // MARK: - Adhan at prayer time (app open)
+
+    /// يفحص كل 15 ثانية؛ إذا دخل وقت صلاة والتطبيق مفتوح يُشغَّل الأذان
+    /// بصوت المؤذن المختار. تنبيه شاشة القفل نفسه بصوت النظام الافتراضي،
+    /// لأن iOS يشترط ملف صوت مضمّنًا لا يتجاوز 30 ثانية، ولا نضمّن
+    /// تسجيلات مؤذنين محمية الحقوق داخل التطبيق.
+    private func startAdhanTimer() {
+        guard adhanTimer == nil else { return }
+        adhanTimer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.checkAdhanTime() }
+        }
+    }
+
+    private func checkAdhanTime() {
+        updateWidgetSnapshot()
+        guard adhanEnabled else { return }
+        let now = Date()
+        let all = (yesterdayTimes + todayTimes).filter { $0.isPrayer }
+        guard let due = all.last(where: {
+            $0.date <= now && now.timeIntervalSince($0.date) < 90
+        }) else { return }
+        let key = "\(due.name)-\(Int(due.date.timeIntervalSince1970))"
+        guard lastAnnouncedPrayerID != key else { return }
+        lastAnnouncedPrayerID = key
+        AdhanPlayer.shared.play(selectedAdhanVoice)
+    }
+
+    // MARK: - Widget snapshot & Live Activity
+
+    func updateWidgetSnapshot() {
+        // لا نعيد تحميل الـWidget إلا إذا تغيرت البيانات فعليًا.
+        let key = "\(previousPrayer?.name ?? "")|\(nextPrayer?.name ?? "")|\(Int(nextPrayer?.date.timeIntervalSince1970 ?? 0))|\(cityName ?? "")"
+        guard key != lastSnapshotKey else { return }
+        lastSnapshotKey = key
+        let snapshot = PrayerWidgetSnapshot(
+            cityName: cityName,
+            previousName: previousPrayer?.name,
+            previousDate: previousPrayer?.date,
+            nextName: nextPrayer?.name,
+            nextDate: nextPrayer?.date,
+            updatedAt: Date()
+        )
+        PrayerSharedStore.save(snapshot)
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    /// يبدأ مؤقّت الصلاة على شاشة القفل إذا كانت الصلاة القادمة
+    /// خلال 3 ساعات ولم يكن هناك مؤقّت يعمل.
+    func startLiveActivityIfNeeded() {
+        guard liveActivityEnabled, #available(iOS 16.1, *) else { return }
+        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        guard let next = nextPrayer,
+              next.date.timeIntervalSinceNow > 0,
+              next.date.timeIntervalSinceNow < 3 * 3600 else { return }
+        guard Activity<PrayerActivityAttributes>.activities.isEmpty else { return }
+
+        let attributes = PrayerActivityAttributes(cityName: cityName)
+        let state = PrayerActivityAttributes.ContentState(
+            previousName: previousPrayer?.name,
+            previousDate: previousPrayer?.date,
+            nextName: next.name,
+            nextDate: next.date,
+            dua: RotatingDuas.dua(at: Date())
+        )
+        do {
+            if #available(iOS 16.2, *) {
+                _ = try Activity<PrayerActivityAttributes>.request(
+                    attributes: attributes,
+                    content: ActivityContent(state: state, staleDate: next.date),
+                    pushType: nil
+                )
+            } else {
+                _ = try Activity<PrayerActivityAttributes>.request(
+                    attributes: attributes,
+                    contentState: state,
+                    pushType: nil
+                )
+            }
+        } catch {
+            // Live Activity ميزة إضافية؛ فشلها لا يؤثر على باقي التطبيق.
+        }
+    }
+
+    func stopLiveActivities() {
+        guard #available(iOS 16.1, *) else { return }
+        Task {
+            for activity in Activity<PrayerActivityAttributes>.activities {
+                if #available(iOS 16.2, *) {
+                    await activity.end(nil, dismissalPolicy: .immediate)
+                } else {
+                    await activity.end(dismissalPolicy: .immediate)
                 }
             }
         }

@@ -16,9 +16,16 @@ struct EgyptianRadioApp: App {
                 .onOpenURL { url in
                     player.handle(url: url)
                 }
-                .onAppear { prayer.start() }
+                .onAppear {
+                    prayer.start()
+                    ReviewPrompt.registerLaunchAndMaybeRequest()
+                }
                 .onChange(of: scenePhase) { phase in
-                    if phase == .active { prayer.refreshIfNeeded() }
+                    if phase == .active {
+                        prayer.refreshIfNeeded()
+                        prayer.updateWidgetSnapshot()
+                        prayer.startLiveActivityIfNeeded()
+                    }
                 }
         }
     }

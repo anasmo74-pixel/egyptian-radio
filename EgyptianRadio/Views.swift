@@ -58,6 +58,7 @@ struct UnavailableView: View {
 
 struct PrayerView: View {
     @EnvironmentObject private var prayer: PrayerService
+    @ObservedObject private var adhanPlayer = AdhanPlayer.shared
 
     var body: some View {
         NavigationStack {
@@ -69,6 +70,11 @@ struct PrayerView: View {
                             .foregroundStyle(Theme.green)
                         if let city = prayer.cityName {
                             Label(city, systemImage: "location.fill")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                        if let previous = prayer.previousPrayer {
+                            Text("الصلاة الفائتة: \(previous.name) · \(timeString(previous.date))")
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                         }
@@ -144,7 +150,59 @@ struct PrayerView: View {
                     Toggle("تنبيه عند كل صلاة", isOn: $prayer.prayerAlertsEnabled)
                     Toggle("أذكار الصباح والمساء", isOn: $prayer.adhkarAlertsEnabled)
                     Toggle("ذكر بعد كل صلاة (بعد 15 دقيقة)", isOn: $prayer.afterPrayerAlertsEnabled)
+                    Toggle("تنبيه قبل الصلاة بـ5 دقائق", isOn: $prayer.prePrayerAlertsEnabled)
+                    Toggle("سورة الكهف يوم الجمعة", isOn: $prayer.kahfAlertEnabled)
+                    Toggle("صلاة الضحى", isOn: $prayer.duhaAlertEnabled)
+                    Toggle("قيام الليل (الثلث الأخير)", isOn: $prayer.qiyamAlertEnabled)
                     Text("أذكار الصباح بعد الفجر بنصف ساعة، وأذكار المساء بعد العصر بنصف ساعة. تُجدَّد التنبيهات تلقائيًا عند فتح التطبيق.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+
+                Section("الأذان") {
+                    Toggle("تشغيل الأذان عند دخول الوقت", isOn: $prayer.adhanEnabled)
+                    ForEach(AdhanVoice.all) { voice in
+                        HStack(spacing: 12) {
+                            Button {
+                                prayer.selectedAdhanID = voice.id
+                            } label: {
+                                HStack(spacing: 10) {
+                                    Image(systemName: prayer.selectedAdhanID == voice.id
+                                          ? "checkmark.circle.fill" : "circle")
+                                        .foregroundStyle(prayer.selectedAdhanID == voice.id
+                                                         ? Theme.green : .secondary)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(voice.name)
+                                            .foregroundStyle(.primary)
+                                        Text(voice.detail)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            Spacer()
+                            Button {
+                                adhanPlayer.togglePreview(voice)
+                            } label: {
+                                Image(systemName: adhanPlayer.isPlaying
+                                      && adhanPlayer.playingVoiceID == voice.id
+                                      ? "stop.circle.fill" : "play.circle.fill")
+                                    .font(.title2)
+                                    .foregroundStyle(Theme.gold)
+                            }
+                            .accessibilityLabel("معاينة أذان \(voice.name)")
+                        }
+                    }
+                    Text("يُشغَّل الأذان كاملًا بصوت المؤذن المختار عند دخول الوقت أثناء فتح التطبيق. أما تنبيه شاشة القفل والتطبيق مغلق فبصوت النظام، لأن آبل تشترط ملف صوت مضمّنًا لا يتجاوز 30 ثانية، ولا نضمّن تسجيلات مؤذنين محمية الحقوق.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+
+                Section("شاشة القفل والشاشة الرئيسية") {
+                    Toggle("مؤقّت الصلاة على شاشة القفل", isOn: $prayer.liveActivityEnabled)
+                    Text("فعّل المؤقّت ليظهر العد التنازلي للصلاة القادمة على شاشة القفل عندما تقترب الصلاة (خلال 3 ساعات) والتطبيق مفتوح. ولإضافة أداة المواقيت: اضغط مطولًا على الشاشة الرئيسية أو شاشة القفل، ثم +، وابحث عن «راديو مصر»؛ تعرض الأداة الصلاة الفائتة والقادمة وعدّادًا ودعاءً يتغير كل ساعة.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -184,6 +242,12 @@ struct QuranView: View {
         NavigationStack {
             List {
                 Section {
+                    NavigationLink {
+                        KhatmahView()
+                    } label: {
+                        Label("ختمة القرآن · متابعة يومية وهدف صفحات", systemImage: "target")
+                            .foregroundStyle(Theme.green)
+                    }
                     Picker("القارئ", selection: $lastReciterID) {
                         ForEach(Reciter.all) { item in
                             Text(item.name).tag(item.id)
@@ -405,6 +469,16 @@ struct AdhkarView: View {
                     } label: {
                         Label("أدعية مختارة", systemImage: "heart.fill")
                     }
+                    NavigationLink {
+                        AsmaView()
+                    } label: {
+                        Label("أسماء الله الحسنى ومعانيها", systemImage: "sparkles")
+                    }
+                    NavigationLink {
+                        HijriCalendarView()
+                    } label: {
+                        Label("التقويم الهجري والمناسبات وعدّاد رمضان", systemImage: "calendar")
+                    }
                 }
                 Section("عن التطبيق") {
                     VStack(alignment: .leading, spacing: 6) {
@@ -415,6 +489,14 @@ struct AdhkarView: View {
                             .font(.subheadline)
                     }
                     .padding(.vertical, 4)
+                    Button {
+                        ReviewPrompt.requestNow()
+                    } label: {
+                        Label("قيّم التطبيق", systemImage: "star.fill")
+                    }
+                    Text("تقييمك يساعد التطبيق يظهر لناس أكثر في المتجر، جزاك الله خيرًا.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
             }
             .navigationTitle("الأذكار والأدعية")

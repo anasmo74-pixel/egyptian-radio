@@ -40,6 +40,8 @@
 	</array>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>يُستخدم موقعك لحساب مواقيت الصلاة واتجاه القبلة في مدينتك. تُرسل الإحداثيات فقط إلى خدمة مواقيت الصلاة لجلب المواقيت، ولا تُستخدم للتتبع أو الإعلانات.</string>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>UILaunchStoryboardName</key>

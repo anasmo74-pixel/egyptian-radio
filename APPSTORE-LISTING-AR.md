@@ -19,7 +19,13 @@
 
 المصحف كامل بين يديك: قراءة السور الـ114 بحجم خط يناسبك، واستماع كامل بأصوات أشهر القراء، مع بحث وحفظ آخر موضع وصلت إليه وانتقال تلقائي للسورة التالية.
 
-مواقيت الصلاة حسب موقعك مع العد التنازلي للصلاة القادمة والتاريخ الهجري، وتنبيهات تظهر على شاشة القفل عند كل صلاة، ولأذكار الصباح والمساء، وذكر بعد كل صلاة — وكلها قابلة للتشغيل والإيقاف.
+مواقيت الصلاة حسب موقعك مع العد التنازلي للصلاة القادمة والصلاة الفائتة والتاريخ الهجري، وتنبيه قبل الصلاة بخمس دقائق وعند دخول الوقت، وتنبيهات لسورة الكهف يوم الجمعة وصلاة الضحى وقيام الليل وأذكار الصباح والمساء وذكر بعد كل صلاة — وكلها قابلة للتشغيل والإيقاف. واختر صوت الأذان من مؤذنين مشهورين مثل مشاري راشد العفاسي وأحمد النفيس ومنصور الزهراني مع معاينة لكل صوت، ليُشغَّل الأذان كاملًا عند دخول الوقت أثناء فتح التطبيق.
+
+أداة (Widget) للشاشة الرئيسية وشاشة القفل تعرض الصلاة الفائتة والقادمة وعدّادًا تنازليًا ودعاءً يتغير كل ساعة، ومؤقّت صلاة على شاشة القفل (Live Activity) عندما تقترب الصلاة.
+
+وفي رمضان تابع بث صلاة التراويح والقيام مباشرة من الحرم المكي والمسجد النبوي، وإذاعة القرآن الكريم من القاهرة التي تنقل تراويح الجامع الأزهر.
+
+ختمة قرآن بمتابعة يومية وهدف صفحات وتاريخ إتمام متوقع، وأسماء الله الحسنى التسعة والتسعون بمعنى كل اسم، وتقويم هجري بالمناسبات الإسلامية وعدّاد لرمضان، ووضع ليلي هادئ ونوم على إذاعة القرآن الكريم بمؤقّت إيقاف.
 
 أذكار صباح ومساء وبعد الصلاة بعدّادات تكرار، وأدعية قرآنية ونبوية مختارة، واتجاه القبلة بالبوصلة من موقعك.
 
@@ -57,7 +63,10 @@ This is a free, non-commercial Islamic app (a charitable endowment / waqf). No a
 
 - Audio: live Quran radio streams and Quran recitations are played from public Islamic broadcast/content services over HTTPS (e.g. Quran radio stations, the Makkah Quran channel and Madinah Sunnah channel streams, and a public Quran audio CDN). The app does not host or claim ownership of this content; it is a player for publicly available streams. An internet connection is required for playback.
 - Location: used only while the app is in use, to calculate prayer times for the user's city and the Qibla direction. Coordinates are sent only to a prayer-times service (Aladhan API) to fetch times. Location is not used for tracking or advertising, and the radio/Quran/adhkar features work without location permission.
-- Notifications: local notifications only, scheduled on-device for prayer times and morning/evening/post-prayer adhkar reminders. No push server, no remote notifications.
+- Notifications: local notifications only, scheduled on-device for prayer times (5 minutes before and at the time), Friday Surah Al-Kahf, Duha, night prayer (qiyam), and morning/evening/post-prayer adhkar reminders. No push server, no remote notifications.
+- Adhan voices: streamed over HTTPS from the public Aladhan CDN (same service as prayer times); no audio files are bundled. The full adhan plays in-app at prayer time; lock-screen alerts use the system sound because iOS requires a bundled file of at most 30 seconds and we do not bundle copyrighted muezzin recordings.
+- Widget & Live Activity: a WidgetKit widget (home screen and lock screen) and a Live Activity countdown share prayer times with the app through the App Group group.com.anas.egyptianradio. No data leaves the device.
+- All features are free; there is no AI/fatwa assistant and no paid service of any kind.
 - Shortcuts: the app provides an audio playback intent ("تشغيل إذاعة القرآن الكريم") so users can start Quran radio automatically when their phone connects to car Bluetooth.
 - Background audio: standard background playback with lock-screen controls for radio/recitation listening.
 ```

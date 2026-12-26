@@ -2,6 +2,8 @@ import MediaPlayer
 import SwiftUI
 
 struct ContentView: View {
+    @AppStorage("nightModeEnabled") private var nightModeEnabled = false
+
     var body: some View {
         TabView {
             HomeView()
@@ -16,10 +18,13 @@ struct ContentView: View {
                 .tabItem { Label("القبلة", systemImage: "location.north.fill") }
         }
         .tint(Theme.green)
+        // الوضع الليلي الهادئ: مظهر داكن مريح للعين ليلًا.
+        .preferredColorScheme(nightModeEnabled ? .dark : nil)
     }
 }
 
 struct HomeView: View {
+    @AppStorage("nightModeEnabled") private var nightModeEnabled = false
     @EnvironmentObject private var player: RadioPlayer
     @EnvironmentObject private var prayer: PrayerService
     @State private var showingFavoritesOnly = false
@@ -32,6 +37,8 @@ struct HomeView: View {
                 VStack(spacing: 20) {
                     nextPrayerCard
                     nowPlayingCard
+                    taraweehSection
+                    nightSection
                     filterBar
                     stationSections
                     waqfFooter
@@ -205,6 +212,68 @@ struct HomeView: View {
     private func durationString(_ seconds: Double) -> String {
         let total = Int(seconds)
         return String(format: "%d:%02d", total / 60, total % 60)
+    }
+
+    // MARK: - Taraweeh live (Ramadan)
+
+    /// بث صلاة التراويح في رمضان من أشهر الأماكن.
+    /// الحرم المكي والمسجد النبوي عبر قناتي القرآن والسنة،
+    /// وإذاعة القرآن الكريم من القاهرة التي تنقل تراويح الجامع الأزهر.
+    /// البث يعمل طوال العام، والتراويح تُنقل في رمضان بعد العشاء
+    /// بتوقيت كل مكان.
+    private var taraweehSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("صلاة التراويح في رمضان · بث مباشر")
+                .font(.headline)
+                .foregroundStyle(Theme.green)
+            Text("تُنقل التراويح والقيام في رمضان بعد صلاة العشاء بتوقيت كل مكان، والبث نفسه يعمل طوال العام.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            VStack(spacing: 0) {
+                ForEach(taraweehStations) { station in
+                    StationRow(station: station)
+                    if station.id != taraweehStations.last?.id {
+                        Divider().padding(.leading, 56)
+                    }
+                }
+            }
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        }
+    }
+
+    private var taraweehStations: [Station] {
+        ["makkah-live", "madinah-live", "quran-cairo"].compactMap { id in
+            Station.all.first(where: { $0.id == id })
+        }
+    }
+
+    // MARK: - Night mode & sleep on Quran radio
+
+    private var nightSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("الوضع الليلي الهادئ")
+                .font(.headline)
+                .foregroundStyle(Theme.green)
+            Toggle("مظهر داكن مريح للعين", isOn: $nightModeEnabled)
+            Button {
+                player.playQuranRadio()
+                player.setSleepTimer(minutes: 30)
+                nightModeEnabled = true
+            } label: {
+                Label("النوم على إذاعة القرآن الكريم (إيقاف بعد 30 دقيقة)",
+                      systemImage: "moon.zzz.fill")
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 4)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(Theme.green)
+            Text("يشغّل إذاعة القرآن الكريم من القاهرة ويفعّل الوضع الليلي، ويتوقف الصوت تلقائيًا بعد نصف ساعة.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .padding()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
     }
 
     // MARK: - Stations
