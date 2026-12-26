@@ -6,22 +6,10 @@ on:
   workflow_dispatch:
 
 jobs:
-  compile-check:
-    name: Compile check (simulator, no signing)
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@v4
-      - name: Build for simulator
-        run: |
-          xcodebuild build \
-            -project EgyptianRadio.xcodeproj \
-            -scheme EgyptianRadio \
-            -destination 'generic/platform=iOS Simulator' \
-            CODE_SIGNING_ALLOWED=NO
-
+  # مهمة واحدة فقط على جهاز ماك: الأرشفة نفسها تترجم التطبيق،
+  # فلا حاجة لمهمة فحص منفصلة تنتظر في طابور ثانٍ.
   appstore:
     name: Archive, sign and upload to App Store Connect
-    needs: compile-check
     runs-on: macos-15
     env:
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
