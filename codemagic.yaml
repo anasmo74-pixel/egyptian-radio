@@ -22,7 +22,7 @@ workflows:
         script: xcode-project use-profiles
       - name: Increment build number
         script: |
-          LATEST_BUILD_NUMBER=$(app-store-connect get-latest-app-store-build-number "6852364017")
+          LATEST_BUILD_NUMBER=$(app-store-connect get-latest-build-number "6852364017")
           agvtool new-version -all $(($LATEST_BUILD_NUMBER + 1))
       - name: Build ipa for distribution
         script: |
