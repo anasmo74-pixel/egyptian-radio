@@ -623,7 +623,7 @@ final class PrayerService: NSObject, ObservableObject {
     /// يبدأ مؤقّت الصلاة على شاشة القفل إذا كانت الصلاة القادمة
     /// خلال 3 ساعات ولم يكن هناك مؤقّت يعمل.
     func startLiveActivityIfNeeded() {
-        guard liveActivityEnabled, #available(iOS 16.1, *) else { return }
+        guard liveActivityEnabled, #available(iOS 16.2, *) else { return }
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
         guard let next = nextPrayer,
               next.date.timeIntervalSinceNow > 0,
@@ -639,33 +639,21 @@ final class PrayerService: NSObject, ObservableObject {
             dua: RotatingDuas.dua(at: Date())
         )
         do {
-            if #available(iOS 16.2, *) {
-                _ = try Activity<PrayerActivityAttributes>.request(
-                    attributes: attributes,
-                    content: ActivityContent(state: state, staleDate: next.date),
-                    pushType: nil
-                )
-            } else {
-                _ = try Activity<PrayerActivityAttributes>.request(
-                    attributes: attributes,
-                    contentState: state,
-                    pushType: nil
-                )
-            }
+            _ = try Activity<PrayerActivityAttributes>.request(
+                attributes: attributes,
+                content: ActivityContent(state: state, staleDate: next.date),
+                pushType: nil
+            )
         } catch {
             // Live Activity ميزة إضافية؛ فشلها لا يؤثر على باقي التطبيق.
         }
     }
 
     func stopLiveActivities() {
-        guard #available(iOS 16.1, *) else { return }
+        guard #available(iOS 16.2, *) else { return }
         Task {
             for activity in Activity<PrayerActivityAttributes>.activities {
-                if #available(iOS 16.2, *) {
-                    await activity.end(nil, dismissalPolicy: .immediate)
-                } else {
-                    await activity.end(dismissalPolicy: .immediate)
-                }
+                await activity.end(nil, dismissalPolicy: .immediate)
             }
         }
     }

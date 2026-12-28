@@ -2,6 +2,16 @@
 
 ## تحديث أخير قبل النشر — 2026-12-28 (نفس Build 2)
 
+إصلاح فشل بناء Codemagic رقم 6 (SwiftCompile) في نفس اليوم: حراسة
+`AudioPlaybackIntent` (متاح iOS 17+) بـ`#available` مع بقاء الهدف
+iOS 16، تعليم `SmartCards.current` ودوال مساعدة تقرأ خصائص
+`@MainActor` بـ`@MainActor`، واستبدال واجهات مهملة ببدائل حديثة
+متوافقة مع iOS 16 (`onChange` أحادي المعامل ← `task(id:)`،
+`SKStoreReviewController` ← `AppStore.requestReview`، فروع
+ActivityKit قبل 16.2 المحذوفة، `Task.sleep(nanoseconds:)` ←
+`Task.sleep(for:)`، `MagnifyGesture` من iOS 17، و`#Preview` ←
+`PreviewProvider`). لا تغيير في سلوك التطبيق أو قرارات أنوس.
+
 قرارات أنوس الأخيرة بعد مراجعة نسخة الويب، مطبّقة على نسخة iOS:
 
 - **التكبير فقط:** عند دخول وقت الصلاة يشتغل تكبير قصير «الله أكبر»

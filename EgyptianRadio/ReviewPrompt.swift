@@ -30,9 +30,11 @@ enum ReviewPrompt {
 
         // تأخير بسيط حتى لا تظهر النافذة لحظة الفتح.
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
-            requestNow()
-            defaults.set(Date(), forKey: lastRequestKey)
-            defaults.set(version, forKey: lastVersionKey)
+            Task { @MainActor in
+                requestNow()
+                defaults.set(Date(), forKey: lastRequestKey)
+                defaults.set(version, forKey: lastVersionKey)
+            }
         }
     }
 
@@ -42,6 +44,6 @@ enum ReviewPrompt {
         guard let scene = UIApplication.shared.connectedScenes
             .first(where: { $0.activationState == .foregroundActive }) as? UIWindowScene
         else { return }
-        SKStoreReviewController.requestReview(in: scene)
+        AppStore.requestReview(in: scene)
     }
 }

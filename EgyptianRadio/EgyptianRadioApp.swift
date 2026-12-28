@@ -20,8 +20,8 @@ struct EgyptianRadioApp: App {
                     prayer.start()
                     ReviewPrompt.registerLaunchAndMaybeRequest()
                 }
-                .onChange(of: scenePhase) { phase in
-                    if phase == .active {
+                .task(id: scenePhase) {
+                    if scenePhase == .active {
                         prayer.refreshIfNeeded()
                         prayer.updateWidgetSnapshot()
                         prayer.startLiveActivityIfNeeded()
@@ -34,6 +34,8 @@ struct EgyptianRadioApp: App {
 /// إجراء يظهر في تطبيق الاختصارات باسم «تشغيل إذاعة القرآن الكريم».
 /// AudioPlaybackIntent يسمح بالتشغيل في الخلفية من غير فتح التطبيق،
 /// وهو ما تحتاجه أتمتة الاتصال ببلوتوث العربية.
+/// AudioPlaybackIntent متاح من iOS 17، فيُحرس به حتى يبقى الهدف iOS 16.
+@available(iOS 17.0, *)
 struct PlayQuranIntent: AudioPlaybackIntent {
     static var title: LocalizedStringResource = "تشغيل إذاعة القرآن الكريم"
     static var description = IntentDescription(
@@ -49,13 +51,18 @@ struct PlayQuranIntent: AudioPlaybackIntent {
 
 struct EgyptianRadioShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
-        AppShortcut(
-            intent: PlayQuranIntent(),
-            phrases: [
-                "شغّل إذاعة القرآن الكريم في \(.applicationName)"
-            ],
-            shortTitle: "إذاعة القرآن الكريم",
-            systemImageName: "moon.stars.fill"
-        )
+        if #available(iOS 17.0, *) {
+            return [
+                AppShortcut(
+                    intent: PlayQuranIntent(),
+                    phrases: [
+                        "شغّل إذاعة القرآن الكريم في \(.applicationName)"
+                    ],
+                    shortTitle: "إذاعة القرآن الكريم",
+                    systemImageName: "moon.stars.fill"
+                )
+            ]
+        }
+        return []
     }
 }

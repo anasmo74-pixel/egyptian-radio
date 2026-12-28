@@ -223,6 +223,7 @@ struct PrayerView: View {
         }
     }
 
+    @MainActor
     private func isNext(_ time: PrayerTime) -> Bool {
         guard let next = prayer.nextPrayer else { return false }
         return next.name == time.name && abs(next.date.timeIntervalSince(time.date)) < 60
@@ -248,6 +249,7 @@ struct SurahDetailView: View {
     @State private var errorMessage: String?
     @AppStorage("quranFontSize") private var fontSize = 24.0
 
+    @MainActor
     private var isCurrent: Bool {
         player.mode == .surah && player.currentSurahNumber == surah.number
             && player.currentReciterID == reciter.id
@@ -526,7 +528,7 @@ struct QiblaView: View {
                 prayer.refreshIfNeeded()
             }
             .onDisappear { prayer.stopHeading() }
-            .onChange(of: prayer.heading) { _ in
+            .task(id: prayer.heading) {
                 guard let bearing = prayer.qiblaBearing else { return }
                 let aligned = isAligned(bearing: bearing)
                 if aligned && !wasAligned {
@@ -539,6 +541,7 @@ struct QiblaView: View {
 
     /// قرص بوصلة يدور مع اتجاه الجوال، وعلامة الكعبة ثابتة عند زاوية
     /// القبلة على القرص، والعلامة الذهبية في الأعلى هي اتجاه وجهك.
+    @MainActor
     private func compassDial(bearing: Double) -> some View {
         let heading = prayer.heading ?? 0
         return ZStack {
@@ -599,6 +602,7 @@ struct QiblaView: View {
             .rotationEffect(.degrees(angle))
     }
 
+    @MainActor
     private func isAligned(bearing: Double) -> Bool {
         guard let heading = prayer.heading else { return false }
         var diff = abs(bearing - heading).truncatingRemainder(dividingBy: 360)

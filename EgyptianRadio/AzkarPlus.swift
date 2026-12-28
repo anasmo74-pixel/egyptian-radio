@@ -647,7 +647,7 @@ struct TasbihView: View {
         .navigationTitle("السبحة")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { resetDailyIfNewDay() }
-        .onChange(of: selectedDhikr) { _ in count = 0 }
+        .task(id: selectedDhikr) { count = 0 }
     }
 
     private func increment() {
@@ -818,7 +818,7 @@ struct DuaCardView: View {
         .navigationTitle("بطاقة دعاء")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { refreshRenderedImage() }
-        .onChange(of: index) { _ in refreshRenderedImage() }
+        .task(id: index) { refreshRenderedImage() }
     }
 
     private func move(by step: Int) {

@@ -262,6 +262,7 @@ struct MushafPaperView: View {
         MushafData.surah(forPage: currentPage)
     }
 
+    @MainActor
     private var isListeningToCurrentSurah: Bool {
         player.mode == .surah
             && player.currentSurahNumber == currentSurah.number
@@ -308,10 +309,10 @@ struct MushafPaperView: View {
             prefetchNeighbors(of: currentPage)
             scheduleChromeHide()
         }
-        .onChange(of: currentPage) { page in
-            mushafLastPage = page
+        .task(id: currentPage) {
+            mushafLastPage = currentPage
             mushafLastPageAt = Date().timeIntervalSince1970
-            prefetchNeighbors(of: page)
+            prefetchNeighbors(of: currentPage)
         }
         .onDisappear {
             chromeHideTask?.cancel()
@@ -323,7 +324,7 @@ struct MushafPaperView: View {
         chromeHideTask?.cancel()
         guard chromeVisible else { return }
         chromeHideTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 3_500_000_000)
+            try? await Task.sleep(for: .milliseconds(3500))
             guard !Task.isCancelled else { return }
             withAnimation(.easeInOut(duration: 0.3)) {
                 chromeVisible = false
@@ -586,8 +587,8 @@ private struct MushafPageView: View {
         .task(id: "\(page)-\(reloadToken)") {
             await load()
         }
-        .onChange(of: isCurrent) { current in
-            if !current {
+        .task(id: isCurrent) {
+            if !isCurrent {
                 resetZoom()
             }
         }
@@ -608,16 +609,34 @@ private struct MushafPageView: View {
     // MARK: التكبير والتحريك
 
     private var magnification: some Gesture {
-        MagnificationGesture()
-            .onChanged { value in
-                scale = min(max(lastScale * value, 1), 4)
-            }
-            .onEnded { _ in
-                lastScale = scale
-                if scale <= 1.01 {
-                    resetZoom()
+        // MagnifyGesture هو البديل الحديث من iOS 17؛
+        // MagnificationGesture يبقى لهدف iOS 16 فقط.
+        if #available(iOS 17.0, *) {
+            return AnyGesture(
+                MagnifyGesture()
+                    .onChanged { value in
+                        scale = min(max(lastScale * value.magnification, 1), 4)
+                    }
+                    .onEnded { _ in
+                        lastScale = scale
+                        if scale <= 1.01 {
+                            resetZoom()
+                        }
+                    }
+            )
+        }
+        return AnyGesture(
+            MagnificationGesture()
+                .onChanged { value in
+                    scale = min(max(lastScale * value, 1), 4)
                 }
-            }
+                .onEnded { _ in
+                    lastScale = scale
+                    if scale <= 1.01 {
+                        resetZoom()
+                    }
+                }
+        )
     }
 
     private var doubleTapZoom: some Gesture {

@@ -207,7 +207,7 @@ final class AdhanPlayer: ObservableObject {
         // تعثر مراقب الوقت أو تأخر البث.
         let budget = (voice.takbeerEnd - voice.start) + 6
         stopTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(budget * 1_000_000_000))
+            try? await Task.sleep(for: .seconds(budget))
             guard !Task.isCancelled else { return }
             self?.stop()
         }

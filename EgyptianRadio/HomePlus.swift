@@ -149,6 +149,7 @@ struct SmartCard: Identifiable {
 /// الشروق، أذكار المساء بعد العصر، الكهف يوم الجمعة، قيام الليل
 /// في الثلث الأخير، والوتر قبل النوم.
 enum SmartCards {
+    @MainActor
     static func current(prayer: PrayerService, now: Date = Date()) -> [SmartCard] {
         var cards: [SmartCard] = []
         let times = prayer.todayTimes
@@ -353,6 +354,7 @@ struct PrayerTimelineView: View {
         }
     }
 
+    @MainActor
     private func progress(now: Date) -> Double {
         guard let previous = prayer.previousPrayer,
               let next = prayer.nextPrayer,
@@ -362,6 +364,7 @@ struct PrayerTimelineView: View {
         return min(1, max(0, value))
     }
 
+    @MainActor
     private func isNext(_ time: PrayerTime) -> Bool {
         guard let next = prayer.nextPrayer else { return false }
         return next.name == time.name && abs(next.date.timeIntervalSince(time.date)) < 60

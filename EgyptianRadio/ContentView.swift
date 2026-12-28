@@ -114,6 +114,7 @@ struct HomeView: View {
         }
     }
 
+    @MainActor
     private var sleepLabel: String {
         if let remaining = player.sleepMinutesRemaining {
             return "\(remaining) د"
@@ -436,6 +437,7 @@ struct HomeView: View {
         .pickerStyle(.segmented)
     }
 
+    @MainActor
     private var visibleStations: [Station] {
         var stations = showingFavoritesOnly ? player.favoriteStations : Station.all
         if !searchText.isEmpty {
@@ -551,6 +553,7 @@ private struct StationRow: View {
         .padding(.vertical, 10)
     }
 
+    @MainActor
     private var isCurrent: Bool {
         player.mode == .radio && player.currentStation.id == station.id
     }
@@ -567,11 +570,13 @@ private struct VolumeView: UIViewRepresentable {
     func updateUIView(_ uiView: MPVolumeView, context: Context) {}
 }
 
-#Preview {
-    ContentView()
-        .environmentObject(RadioPlayer())
-        .environmentObject(PrayerService())
-        .environment(\.layoutDirection, .rightToLeft)
+struct ContentView_Previews: PreviewProvider {
+    static var previews: some View {
+        ContentView()
+            .environmentObject(RadioPlayer.shared)
+            .environmentObject(PrayerService())
+            .environment(\.layoutDirection, .rightToLeft)
+    }
 }
 
 // MARK: - الإعدادات
@@ -784,6 +789,7 @@ struct LiveVideoView: View {
         .environment(\.layoutDirection, .rightToLeft)
     }
 
+    @MainActor
     private func start() {
         failed = false
         guard let url = station.videoURL else {

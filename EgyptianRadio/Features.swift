@@ -2,13 +2,13 @@ import SwiftUI
 
 extension DateFormatter {
     /// اسم الشهر الهجري والسنة، مثل «رجب 1448 هـ».
-    static let hijriMonth: DateFormatter = {
+    static var hijriMonth: DateFormatter {
         let formatter = DateFormatter()
         formatter.calendar = Calendar(identifier: .islamicUmmAlQura)
         formatter.locale = Locale(identifier: "ar")
         formatter.dateFormat = "MMMM yyyy 'هـ'"
         return formatter
-    }()
+    }
 }
 
 // MARK: - ختمة القرآن بمتابعة يومية
