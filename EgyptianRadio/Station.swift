@@ -8,6 +8,31 @@ struct Station: Identifiable, Hashable {
     let streamURL: URL
     let symbol: String
 
+    /// بث فيديو مباشر داخل التطبيق (قناتا القرآن والسنة HLS).
+    /// نفس رابط الصوت؛ المشغّل يعرض الصورة والصوت معًا.
+    var videoURL: URL? {
+        switch id {
+        case "makkah-live", "madinah-live":
+            return streamURL
+        default:
+            return nil
+        }
+    }
+
+    /// صورة عالية الجودة (1200×1200) لبطاقة التشغيل على شاشة القفل.
+    var artworkName: String {
+        switch id {
+        case "quran-cairo":
+            return "ArtworkQuranRadio"
+        case "makkah-live":
+            return "ArtworkMakkah"
+        case "madinah-live":
+            return "ArtworkMadinah"
+        default:
+            return "ArtworkReciters"
+        }
+    }
+
     // كل المحطات قرآن كريم أو برامج دينية فقط، بلا أغاني.
     // تم التحقق من كل رابط: نهاية HTTPS وحالة 200 وصوت فعلي.
     static let all: [Station] = [
@@ -29,6 +54,12 @@ struct Station: Identifiable, Hashable {
                 category: "بث مباشر",
                 streamURL: URL(string: "https://win.holol.com/live/sunnah/playlist.m3u8")!,
                 symbol: "building.columns.fill"),
+        Station(id: "tarateel",
+                name: "تراتيل قصيرة متميزة",
+                subtitle: "أشهر المشايخ بأشهر مقاطعهم القصيرة",
+                category: "بث مباشر",
+                streamURL: URL(string: "https://backup.qurango.net/radio/tarateel")!,
+                symbol: "sparkles"),
         Station(id: "mustafa-ismail",
                 name: "إذاعة مصطفى إسماعيل",
                 subtitle: "تلاوات الشيخ مصطفى إسماعيل",

@@ -1,5 +1,6 @@
 import CoreLocation
 import SwiftUI
+import UIKit
 
 enum Theme {
     static let green = Color(red: 0.05, green: 0.35, blue: 0.24)
@@ -131,6 +132,14 @@ struct PrayerView: View {
                     }
                 }
 
+                if !prayer.todayTimes.isEmpty {
+                    Section {
+                        PrayerTimelineView()
+                            .listRowInsets(EdgeInsets())
+                            .listRowBackground(Color.clear)
+                    }
+                }
+
                 Section("طريقة الحساب") {
                     Picker("الطريقة", selection: $prayer.methodID) {
                         ForEach(CalculationMethod.all) { method in
@@ -148,7 +157,8 @@ struct PrayerView: View {
                         }
                     }
                     Toggle("تنبيه عند كل صلاة", isOn: $prayer.prayerAlertsEnabled)
-                    Toggle("أذكار الصباح والمساء", isOn: $prayer.adhkarAlertsEnabled)
+                    Toggle("إشعار ذكر الصباح", isOn: $prayer.morningDhikrAlertEnabled)
+                    Toggle("إشعار ذكر المساء", isOn: $prayer.eveningDhikrAlertEnabled)
                     Toggle("ذكر بعد كل صلاة (بعد 15 دقيقة)", isOn: $prayer.afterPrayerAlertsEnabled)
                     Toggle("تنبيه قبل الصلاة بـ5 دقائق", isOn: $prayer.prePrayerAlertsEnabled)
                     Toggle("سورة الكهف يوم الجمعة", isOn: $prayer.kahfAlertEnabled)
@@ -159,8 +169,8 @@ struct PrayerView: View {
                         .foregroundStyle(.secondary)
                 }
 
-                Section("الأذان") {
-                    Toggle("تشغيل الأذان عند دخول الوقت", isOn: $prayer.adhanEnabled)
+                Section("التكبير عند دخول الوقت") {
+                    Toggle("تشغيل التكبير عند دخول الوقت", isOn: $prayer.adhanEnabled)
                     ForEach(AdhanVoice.all) { voice in
                         HStack(spacing: 12) {
                             Button {
@@ -192,10 +202,10 @@ struct PrayerView: View {
                                     .font(.title2)
                                     .foregroundStyle(Theme.gold)
                             }
-                            .accessibilityLabel("معاينة أذان \(voice.name)")
+                            .accessibilityLabel("اسمع التكبير بصوت \(voice.name)")
                         }
                     }
-                    Text("يُشغَّل الأذان كاملًا بصوت المؤذن المختار عند دخول الوقت أثناء فتح التطبيق. أما تنبيه شاشة القفل والتطبيق مغلق فبصوت النظام، لأن آبل تشترط ملف صوت مضمّنًا لا يتجاوز 30 ثانية، ولا نضمّن تسجيلات مؤذنين محمية الحقوق.")
+                    Text("عند دخول الوقت يشتغل تكبير قصير «الله أكبر» فقط بصوت المؤذن اللي تختاره من ١٣ مؤذنًا، أثناء فتح التطبيق — لا أذان كامل. أما تنبيه شاشة القفل والتطبيق مغلق فبصوت النظام، لأن آبل تشترط ملف صوت مضمّنًا لا يتجاوز 30 ثانية، ولا نضمّن تسجيلات مؤذنين محمية الحقوق.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -221,78 +231,10 @@ struct PrayerView: View {
 
 // MARK: - Quran
 
+/// تبويب المصحف: شاشة مصحف متخصصة كاملة (انظر MushafHomeView).
 struct QuranView: View {
-    @EnvironmentObject private var player: RadioPlayer
-    @State private var searchText = ""
-    @AppStorage("lastReciterID") private var lastReciterID = "alafasy"
-    @AppStorage("lastSurahNumber") private var lastSurahNumber = 0
-
-    private var reciter: Reciter {
-        Reciter.all.first(where: { $0.id == lastReciterID }) ?? Reciter.all[0]
-    }
-
-    private var filtered: [Surah] {
-        if searchText.isEmpty { return Surah.all }
-        return Surah.all.filter {
-            $0.name.contains(searchText) || String($0.number) == searchText
-        }
-    }
-
     var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    NavigationLink {
-                        KhatmahView()
-                    } label: {
-                        Label("ختمة القرآن · متابعة يومية وهدف صفحات", systemImage: "target")
-                            .foregroundStyle(Theme.green)
-                    }
-                    Picker("القارئ", selection: $lastReciterID) {
-                        ForEach(Reciter.all) { item in
-                            Text(item.name).tag(item.id)
-                        }
-                    }
-                    if lastSurahNumber > 0,
-                       let surah = Surah.all.first(where: { $0.number == lastSurahNumber }) {
-                        NavigationLink {
-                            SurahDetailView(surah: surah, reciter: reciter)
-                        } label: {
-                            Label("آخر موضع: سورة \(surah.name)", systemImage: "bookmark.fill")
-                                .foregroundStyle(Theme.green)
-                        }
-                    }
-                }
-                Section("السور") {
-                    ForEach(filtered) { surah in
-                        NavigationLink {
-                            SurahDetailView(surah: surah, reciter: reciter)
-                        } label: {
-                            HStack(spacing: 12) {
-                                Text("\(surah.number)")
-                                    .font(.caption.bold())
-                                    .frame(width: 34, height: 34)
-                                    .background(Theme.green.opacity(0.12), in: Circle())
-                                    .foregroundStyle(Theme.green)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text("سورة \(surah.name)")
-                                    Text("\(surah.ayahs) آية")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                if player.mode == .surah, player.currentSurahNumber == surah.number {
-                                    Image(systemName: player.isPlaying ? "speaker.wave.2.fill" : "pause.circle.fill")
-                                        .foregroundStyle(Theme.gold)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            .navigationTitle("المصحف")
-            .searchable(text: $searchText, prompt: "ابحث عن سورة")
-        }
+        MushafHomeView()
     }
 }
 
@@ -444,62 +386,13 @@ private struct SurahResponse: Decodable {
 
 // MARK: - Adhkar & duas
 
+/// اسم بديل لقائمة أقسام الأذكار (يُستخدم من الرئيسية).
+typealias AzkarSectionsView = AzkarPlusView
+
 struct AdhkarView: View {
     var body: some View {
         NavigationStack {
-            List {
-                Section {
-                    NavigationLink {
-                        DhikrListView(title: "أذكار الصباح", items: AdhkarData.morning)
-                    } label: {
-                        Label("أذكار الصباح", systemImage: "sunrise.fill")
-                    }
-                    NavigationLink {
-                        DhikrListView(title: "أذكار المساء", items: AdhkarData.evening)
-                    } label: {
-                        Label("أذكار المساء", systemImage: "sunset.fill")
-                    }
-                    NavigationLink {
-                        DhikrListView(title: "أذكار بعد الصلاة", items: AdhkarData.afterPrayer)
-                    } label: {
-                        Label("أذكار بعد الصلاة", systemImage: "hand.raised.fill")
-                    }
-                    NavigationLink {
-                        DhikrListView(title: "أدعية مختارة", items: AdhkarData.duas)
-                    } label: {
-                        Label("أدعية مختارة", systemImage: "heart.fill")
-                    }
-                    NavigationLink {
-                        AsmaView()
-                    } label: {
-                        Label("أسماء الله الحسنى ومعانيها", systemImage: "sparkles")
-                    }
-                    NavigationLink {
-                        HijriCalendarView()
-                    } label: {
-                        Label("التقويم الهجري والمناسبات وعدّاد رمضان", systemImage: "calendar")
-                    }
-                }
-                Section("عن التطبيق") {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Label("وقف لله تعالى", systemImage: "moon.stars.fill")
-                            .font(.headline)
-                            .foregroundStyle(Theme.green)
-                        Text("هذا التطبيق وقف لله تعالى، ومجاني بالكامل. لا إعلانات ولا أي طلب دفع، فاستخدمه وشاركه ولك الأجر بإذن الله.")
-                            .font(.subheadline)
-                    }
-                    .padding(.vertical, 4)
-                    Button {
-                        ReviewPrompt.requestNow()
-                    } label: {
-                        Label("قيّم التطبيق", systemImage: "star.fill")
-                    }
-                    Text("تقييمك يساعد التطبيق يظهر لناس أكثر في المتجر، جزاك الله خيرًا.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .navigationTitle("الأذكار والأدعية")
+            AzkarPlusView()
         }
     }
 }
@@ -556,10 +449,11 @@ struct DhikrListView: View {
 
 struct QiblaView: View {
     @EnvironmentObject private var prayer: PrayerService
+    @State private var wasAligned = false
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 20) {
+            VStack(spacing: 18) {
                 if prayer.authorizationStatus == .denied || prayer.authorizationStatus == .restricted {
                     UnavailableView(
                         title: "إذن الموقع مرفوض",
@@ -573,38 +467,40 @@ struct QiblaView: View {
                     if let city = prayer.cityName {
                         Text(city).font(.subheadline).foregroundStyle(.secondary)
                     }
-                    ZStack {
-                        Circle()
-                            .stroke(Theme.green.opacity(0.25), lineWidth: 2)
-                            .frame(width: 260, height: 260)
-                        Text("شمال")
-                            .font(.caption.bold())
-                            .offset(y: -115)
-                        ZStack {
-                            Image(systemName: "location.north.fill")
-                                .font(.system(size: 90))
-                                .foregroundStyle(Theme.green)
-                            Image(systemName: "building.columns.fill")
-                                .font(.title2)
-                                .foregroundStyle(Theme.gold)
-                                .offset(y: -86)
-                        }
-                        .frame(width: 260, height: 260)
-                        .rotationEffect(.degrees(arrowRotation(bearing: bearing)))
-                        .animation(.easeInOut(duration: 0.2), value: prayer.heading)
-                    }
-                    Text("\(Int(bearing.rounded()))° من الشمال")
+
+                    compassDial(bearing: bearing)
+
+                    Text("\(Int(bearing.rounded()))° من الشمال الحقيقي")
                         .font(.title2.bold())
                         .foregroundStyle(Theme.green)
-                    if prayer.heading == nil {
+
+                    if let km = prayer.distanceToKaabaKm {
+                        Text("المسافة إلى الكعبة: \(Int(km.rounded())) كم تقريبًا")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    if isAligned(bearing: bearing) {
+                        Label("أنت الآن في اتجاه القبلة", systemImage: "checkmark.circle.fill")
+                            .font(.headline)
+                            .foregroundStyle(Theme.green)
+                    } else if prayer.heading == nil {
                         Text("البوصلة غير متاحة على هذا الجهاز، استخدم الدرجة مع بوصلة خارجية.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
                     } else {
-                        Text("أدر الجوال حتى يشير السهم للأعلى، وحرّكه على شكل رقم 8 لمعايرة البوصلة إن لزم.")
+                        Text("أدر الجوال حتى تصبح الكعبة في الأعلى عند العلامة الذهبية.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                    }
+
+                    if let accuracy = prayer.headingAccuracy, accuracy < 0 || accuracy > 25 {
+                        Label("معايرة البوصلة ضعيفة: حرّك الجوال على شكل رقم 8 بعيدًا عن المعادن والمغناطيس.",
+                              systemImage: "exclamationmark.triangle.fill")
+                            .font(.footnote)
+                            .foregroundStyle(.orange)
                             .multilineTextAlignment(.center)
                     }
                 } else {
@@ -630,11 +526,128 @@ struct QiblaView: View {
                 prayer.refreshIfNeeded()
             }
             .onDisappear { prayer.stopHeading() }
+            .onChange(of: prayer.heading) { _ in
+                guard let bearing = prayer.qiblaBearing else { return }
+                let aligned = isAligned(bearing: bearing)
+                if aligned && !wasAligned {
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                }
+                wasAligned = aligned
+            }
         }
     }
 
-    private func arrowRotation(bearing: Double) -> Double {
-        guard let heading = prayer.heading else { return bearing }
-        return bearing - heading
+    /// قرص بوصلة يدور مع اتجاه الجوال، وعلامة الكعبة ثابتة عند زاوية
+    /// القبلة على القرص، والعلامة الذهبية في الأعلى هي اتجاه وجهك.
+    private func compassDial(bearing: Double) -> some View {
+        let heading = prayer.heading ?? 0
+        return ZStack {
+            // القرص الدوّار: اتجاهات أصلية وعلامات درجات وكعبة
+            ZStack {
+                Circle()
+                    .fill(Theme.green.opacity(0.06))
+                Circle()
+                    .stroke(Theme.green.opacity(0.35), lineWidth: 2)
+
+                ForEach(0..<72, id: \.self) { tick in
+                    let major = tick % 18 == 0
+                    Rectangle()
+                        .fill(major ? Theme.green : Color.secondary.opacity(0.5))
+                        .frame(width: major ? 3 : 1.5, height: major ? 16 : 9)
+                        .offset(y: -122)
+                        .rotationEffect(.degrees(Double(tick) * 5))
+                }
+
+                directionLabel("شمال", angle: 0, color: .red)
+                directionLabel("شرق", angle: 90, color: .secondary)
+                directionLabel("جنوب", angle: 180, color: .secondary)
+                directionLabel("غرب", angle: 270, color: .secondary)
+
+                // الكعبة عند زاوية القبلة على القرص
+                KaabaMark()
+                    .frame(width: 54, height: 54)
+                    .offset(y: -88)
+                    .rotationEffect(.degrees(bearing))
+            }
+            .frame(width: 270, height: 270)
+            .rotationEffect(.degrees(-heading))
+            .animation(.easeOut(duration: 0.15), value: prayer.heading)
+
+            // علامة الاتجاه الحالي (الأعلى) وسهم ثابت
+            VStack(spacing: 0) {
+                Image(systemName: "triangle.fill")
+                    .font(.title3)
+                    .foregroundStyle(Theme.gold)
+                    .rotationEffect(.degrees(180))
+                Spacer()
+            }
+            .frame(height: 292)
+
+            Image(systemName: "location.north.fill")
+                .font(.system(size: 34))
+                .foregroundStyle(Theme.green.opacity(0.85))
+        }
+        .frame(width: 292, height: 292)
+        .accessibilityLabel("بوصلة القبلة، الاتجاه \(Int(bearing.rounded())) درجة من الشمال")
+    }
+
+    private func directionLabel(_ text: String, angle: Double, color: Color) -> some View {
+        Text(text)
+            .font(.caption.bold())
+            .foregroundStyle(color)
+            .offset(y: -104)
+            .rotationEffect(.degrees(angle))
+    }
+
+    private func isAligned(bearing: Double) -> Bool {
+        guard let heading = prayer.heading else { return false }
+        var diff = abs(bearing - heading).truncatingRemainder(dividingBy: 360)
+        if diff > 180 { diff = 360 - diff }
+        return diff <= 4
+    }
+}
+
+/// رسم مبسط للكعبة المشرفة بحزامها الذهبي وبابها.
+struct KaabaMark: View {
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            let h = geo.size.height
+            ZStack {
+                // الوجه الجانبي
+                Path { path in
+                    path.move(to: CGPoint(x: w * 0.78, y: h * 0.22))
+                    path.addLine(to: CGPoint(x: w * 0.98, y: h * 0.10))
+                    path.addLine(to: CGPoint(x: w * 0.98, y: h * 0.82))
+                    path.addLine(to: CGPoint(x: w * 0.78, y: h * 0.94))
+                    path.closeSubpath()
+                }
+                .fill(Color(white: 0.16))
+                // السطح
+                Path { path in
+                    path.move(to: CGPoint(x: w * 0.06, y: h * 0.22))
+                    path.addLine(to: CGPoint(x: w * 0.26, y: h * 0.10))
+                    path.addLine(to: CGPoint(x: w * 0.98, y: h * 0.10))
+                    path.addLine(to: CGPoint(x: w * 0.78, y: h * 0.22))
+                    path.closeSubpath()
+                }
+                .fill(Color(white: 0.28))
+                // الوجه الأمامي
+                Rectangle()
+                    .fill(Color(white: 0.07))
+                    .frame(width: w * 0.72, height: h * 0.72)
+                    .position(x: w * 0.42, y: h * 0.58)
+                // الحزام الذهبي
+                Rectangle()
+                    .fill(Theme.gold)
+                    .frame(width: w * 0.72, height: h * 0.15)
+                    .position(x: w * 0.42, y: h * 0.36)
+                // الباب الذهبي
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(Theme.gold)
+                    .frame(width: w * 0.16, height: h * 0.38)
+                    .position(x: w * 0.63, y: h * 0.75)
+            }
+        }
     }
 }

@@ -35,6 +35,7 @@ final class PrayerService: NSObject, ObservableObject {
     @Published private(set) var authorizationStatus: CLAuthorizationStatus
     @Published private(set) var location: CLLocation?
     @Published private(set) var heading: CLLocationDirection?
+    @Published private(set) var headingAccuracy: CLLocationDirection?
     @Published private(set) var notificationsAuthorized = false
 
     @Published var methodID: Int {
@@ -50,7 +51,7 @@ final class PrayerService: NSObject, ObservableObject {
     @Published var prePrayerAlertsEnabled: Bool {
         didSet { UserDefaults.standard.set(prePrayerAlertsEnabled, forKey: "prePrayerAlerts"); reschedule() }
     }
-    /// تشغيل الأذان بصوت المؤذن المختار عند دخول الوقت والتطبيق مفتوح.
+    /// تشغيل التكبير فقط بصوت المؤذن المختار عند دخول الوقت والتطبيق مفتوح.
     @Published var adhanEnabled: Bool {
         didSet { UserDefaults.standard.set(adhanEnabled, forKey: "adhanEnabled") }
     }
@@ -73,8 +74,22 @@ final class PrayerService: NSObject, ObservableObject {
             if liveActivityEnabled { startLiveActivityIfNeeded() } else { stopLiveActivities() }
         }
     }
-    @Published var adhkarAlertsEnabled: Bool {
-        didSet { UserDefaults.standard.set(adhkarAlertsEnabled, forKey: "adhkarAlerts"); reschedule() }
+    /// إشعار ذكر صباحي لطيف بعد الفجر.
+    @Published var morningDhikrAlertEnabled: Bool {
+        didSet { UserDefaults.standard.set(morningDhikrAlertEnabled, forKey: "morningDhikrAlert"); reschedule() }
+    }
+    /// إشعار ذكر مسائي لطيف بعد العصر.
+    @Published var eveningDhikrAlertEnabled: Bool {
+        didSet { UserDefaults.standard.set(eveningDhikrAlertEnabled, forKey: "eveningDhikrAlert"); reschedule() }
+    }
+    /// أسلوب الإشعارات: sound صوت، vibrate اهتزاز فقط (بلا صوت،
+    /// والاهتزاز بحسب إعدادات الجهاز)، silent صامت تمامًا.
+    @Published var notificationStyle: String {
+        didSet { UserDefaults.standard.set(notificationStyle, forKey: "notificationStyle"); reschedule() }
+    }
+    /// حد أقصى لعدد الإشعارات في اليوم حتى لا تكون مزعجة.
+    @Published var maxNotificationsPerDay: Int {
+        didSet { UserDefaults.standard.set(maxNotificationsPerDay, forKey: "maxNotificationsPerDay"); reschedule() }
     }
     @Published var afterPrayerAlertsEnabled: Bool {
         didSet { UserDefaults.standard.set(afterPrayerAlertsEnabled, forKey: "afterPrayerAlerts"); reschedule() }
@@ -95,11 +110,24 @@ final class PrayerService: NSObject, ObservableObject {
         prePrayerAlertsEnabled = UserDefaults.standard.object(forKey: "prePrayerAlerts") as? Bool ?? true
         adhanEnabled = UserDefaults.standard.object(forKey: "adhanEnabled") as? Bool ?? true
         selectedAdhanID = UserDefaults.standard.string(forKey: "selectedAdhanID") ?? AdhanVoice.all[0].id
-        liveActivityEnabled = UserDefaults.standard.object(forKey: "liveActivityEnabled") as? Bool ?? true
+        // مؤقّت شاشة القفل اختياري ولا يبدأ تلقائيًا (طلب المستخدم في
+        // النسخة الثانية): مغلق افتراضيًا، ويُغلق مرة واحدة عند التحديث
+        // حتى لمن كان مفعّلًا عنده، ثم يختار بنفسه من الإعدادات.
+        if UserDefaults.standard.bool(forKey: "liveActivityOptInV2") {
+            liveActivityEnabled = UserDefaults.standard.object(forKey: "liveActivityEnabled") as? Bool ?? false
+        } else {
+            liveActivityEnabled = false
+            UserDefaults.standard.set(false, forKey: "liveActivityEnabled")
+            UserDefaults.standard.set(true, forKey: "liveActivityOptInV2")
+        }
         kahfAlertEnabled = UserDefaults.standard.object(forKey: "kahfAlert") as? Bool ?? true
         duhaAlertEnabled = UserDefaults.standard.object(forKey: "duhaAlert") as? Bool ?? false
         qiyamAlertEnabled = UserDefaults.standard.object(forKey: "qiyamAlert") as? Bool ?? false
-        adhkarAlertsEnabled = UserDefaults.standard.object(forKey: "adhkarAlerts") as? Bool ?? true
+        let legacyAdhkar = UserDefaults.standard.object(forKey: "adhkarAlerts") as? Bool ?? true
+        morningDhikrAlertEnabled = UserDefaults.standard.object(forKey: "morningDhikrAlert") as? Bool ?? legacyAdhkar
+        eveningDhikrAlertEnabled = UserDefaults.standard.object(forKey: "eveningDhikrAlert") as? Bool ?? legacyAdhkar
+        notificationStyle = UserDefaults.standard.string(forKey: "notificationStyle") ?? "sound"
+        maxNotificationsPerDay = UserDefaults.standard.object(forKey: "maxNotificationsPerDay") as? Int ?? 8
         afterPrayerAlertsEnabled = UserDefaults.standard.object(forKey: "afterPrayerAlerts") as? Bool ?? true
         super.init()
         manager.delegate = self
@@ -147,6 +175,13 @@ final class PrayerService: NSObject, ObservableObject {
         return bearing
     }
 
+    /// المسافة إلى الكعبة بالكيلومتر (لشاشة القبلة).
+    var distanceToKaabaKm: Double? {
+        guard let location else { return nil }
+        let kaaba = CLLocation(latitude: 21.422487, longitude: 39.826206)
+        return location.distance(from: kaaba) / 1000
+    }
+
     func start() {
         startAdhanTimer()
         Task { await refreshNotificationStatus() }
@@ -175,6 +210,9 @@ final class PrayerService: NSObject, ObservableObject {
 
     func startHeading() {
         if CLLocationManager.headingAvailable() {
+            // فلتر صغير يقلل اهتزاز السهم دون إبطائه.
+            manager.headingFilter = 1
+            manager.headingOrientation = .portrait
             manager.startUpdatingHeading()
         }
     }
@@ -296,6 +334,12 @@ final class PrayerService: NSObject, ObservableObject {
                 let title: String
                 let body: String
                 let date: Date
+                /// أولوية عند تطبيق الحد اليومي: الأصغر يبقى أولًا.
+                var priority: Int = 5
+                /// إشعار لطيف هادئ (passive) لا يوقظ الشاشة ويحترم التركيز.
+                var gentle: Bool = false
+                /// مسموح ليلًا (الفجر وقيام الليل فقط إن فعّلهما المستخدم).
+                var nightAllowed: Bool = false
             }
             var alerts: [PendingAlert] = []
             let now = Date()
@@ -309,16 +353,21 @@ final class PrayerService: NSObject, ObservableObject {
                                 id: "radio-pre-\(Int(prayer.date.timeIntervalSince1970))",
                                 title: "صلاة \(prayer.name) بعد 5 دقائق",
                                 body: "استعد لصلاة \(prayer.name)، تقبل الله منا ومنك.",
-                                date: preDate
+                                date: preDate,
+                                priority: 2,
+                                nightAllowed: prayer.name == "الفجر"
                             ))
                         }
                     }
                     if prayerAlertsEnabled, prayer.date > now {
+                        let gentle = Self.gentlePrayerText(name: prayer.name, date: prayer.date)
                         alerts.append(PendingAlert(
                             id: "radio-prayer-\(Int(prayer.date.timeIntervalSince1970))",
-                            title: "حان الآن وقت صلاة \(prayer.name)",
-                            body: "حيّ على الصلاة، حيّ على الفلاح.",
-                            date: prayer.date
+                            title: gentle.title,
+                            body: gentle.body,
+                            date: prayer.date,
+                            priority: 1,
+                            nightAllowed: prayer.name == "الفجر"
                         ))
                     }
                     if afterPrayerAlertsEnabled {
@@ -328,7 +377,9 @@ final class PrayerService: NSObject, ObservableObject {
                                 id: "radio-after-\(Int(prayer.date.timeIntervalSince1970))",
                                 title: "أذكار ما بعد صلاة \(prayer.name)",
                                 body: "استغفر الله ثلاثًا، وسبّح الله ثلاثًا وثلاثين.",
-                                date: afterDate
+                                date: afterDate,
+                                priority: 6,
+                                gentle: true
                             ))
                         }
                     }
@@ -343,7 +394,9 @@ final class PrayerService: NSObject, ObservableObject {
                             id: "radio-kahf-\(Int(kahfDate.timeIntervalSince1970))",
                             title: "سورة الكهف · يوم الجمعة",
                             body: "من قرأ سورة الكهف يوم الجمعة أضاء له من النور ما بين الجمعتين.",
-                            date: kahfDate
+                            date: kahfDate,
+                            priority: 4,
+                            gentle: true
                         ))
                     }
                 }
@@ -356,32 +409,40 @@ final class PrayerService: NSObject, ObservableObject {
                             id: "radio-duha-\(Int(duhaDate.timeIntervalSince1970))",
                             title: "صلاة الضحى",
                             body: "صلاة الأوابين حين ترمض الفصال، ركعتان تجزئان عن صدقات يومك.",
-                            date: duhaDate
+                            date: duhaDate,
+                            priority: 4,
+                            gentle: true
                         ))
                     }
                 }
-                if adhkarAlertsEnabled {
-                    if let fajr = dayTimes.first(where: { $0.name == "الفجر" }) {
-                        let morning = fajr.date.addingTimeInterval(30 * 60)
-                        if morning > now {
-                            alerts.append(PendingAlert(
-                                id: "radio-adhkar-morning-\(Int(morning.timeIntervalSince1970))",
-                                title: "أذكار الصباح",
-                                body: "ابدأ يومك بذكر الله، افتح التطبيق لقراءة أذكار الصباح.",
-                                date: morning
-                            ))
-                        }
+                if morningDhikrAlertEnabled,
+                   let fajr = dayTimes.first(where: { $0.name == "الفجر" }) {
+                    let morning = fajr.date.addingTimeInterval(30 * 60)
+                    if morning > now {
+                        let gentle = Self.gentleMorningText(date: morning)
+                        alerts.append(PendingAlert(
+                            id: "radio-adhkar-morning-\(Int(morning.timeIntervalSince1970))",
+                            title: gentle.title,
+                            body: gentle.body,
+                            date: morning,
+                            priority: 3,
+                            gentle: true
+                        ))
                     }
-                    if let asr = dayTimes.first(where: { $0.name == "العصر" }) {
-                        let evening = asr.date.addingTimeInterval(30 * 60)
-                        if evening > now {
-                            alerts.append(PendingAlert(
-                                id: "radio-adhkar-evening-\(Int(evening.timeIntervalSince1970))",
-                                title: "أذكار المساء",
-                                body: "اختم يومك بذكر الله، افتح التطبيق لقراءة أذكار المساء.",
-                                date: evening
-                            ))
-                        }
+                }
+                if eveningDhikrAlertEnabled,
+                   let asr = dayTimes.first(where: { $0.name == "العصر" }) {
+                    let evening = asr.date.addingTimeInterval(30 * 60)
+                    if evening > now {
+                        let gentle = Self.gentleEveningText(date: evening)
+                        alerts.append(PendingAlert(
+                            id: "radio-adhkar-evening-\(Int(evening.timeIntervalSince1970))",
+                            title: gentle.title,
+                            body: gentle.body,
+                            date: evening,
+                            priority: 3,
+                            gentle: true
+                        ))
                     }
                 }
             }
@@ -400,21 +461,101 @@ final class PrayerService: NSObject, ObservableObject {
                             id: "radio-qiyam-\(Int(qiyamDate.timeIntervalSince1970))",
                             title: "قيام الليل · الثلث الأخير",
                             body: "ينزل ربنا إلى السماء الدنيا فيقول: من يدعوني فأستجيب له؟",
-                            date: qiyamDate
+                            date: qiyamDate,
+                            priority: 3,
+                            nightAllowed: true
                         ))
                     }
                 }
             }
 
-            for alert in alerts.sorted(by: { $0.date < $1.date }).prefix(60) {
-                addNotification(id: alert.id, title: alert.title, body: alert.body, date: alert.date)
+            // ساعات هدوء: لا إشعارات مزعجة ليلًا (23:00–04:00)
+            // إلا الفجر وقيام الليل إن فعّلهما المستخدم.
+            let quietFiltered = alerts.filter { alert in
+                if alert.nightAllowed { return true }
+                let hour = Calendar.current.component(.hour, from: alert.date)
+                return hour >= 4 && hour < 23
+            }
+            // حد يومي: نبقي الأهم أولًا (الصلاة ثم ما قبلها ثم الذكر).
+            var perDay: [Date: Int] = [:]
+            var kept: [PendingAlert] = []
+            for alert in quietFiltered.sorted(by: {
+                $0.priority != $1.priority ? $0.priority < $1.priority : $0.date < $1.date
+            }) {
+                let day = Calendar.current.startOfDay(for: alert.date)
+                let count = perDay[day, default: 0]
+                if count < max(1, maxNotificationsPerDay) {
+                    perDay[day] = count + 1
+                    kept.append(alert)
+                }
+            }
+            for alert in kept.sorted(by: { $0.date < $1.date }).prefix(60) {
+                addNotification(id: alert.id, title: alert.title, body: alert.body,
+                                date: alert.date, gentle: alert.gentle)
             }
         }
     }
 
+    // MARK: - نصوص إشعارات لطيفة متنوعة (بصياغتنا)
+
+    /// عنوان ونص لطيفان لكل صلاة، يتنوعان بحسب اليوم حتى لا تتكرر
+    /// الصياغة نفسها كل يوم.
+    static func gentlePrayerText(name: String, date: Date) -> (title: String, body: String) {
+        let variants: [String: [(String, String)]] = [
+            "الفجر": [
+                ("صلاة الفجر نور ليومك", "حان وقت الفجر، ابدأ يومك بين يدي الرحمن."),
+                ("حانت صلاة الفجر", "ركعتا الفجر خير من الدنيا وما فيها."),
+                ("فجر جديد وبداية جديدة", "قم إلى صلاة الفجر، فهي بركة يومك كله.")
+            ],
+            "الظهر": [
+                ("حانت صلاة الظهر", "توقف قليلًا عن انشغالك وقف بين يدي الله."),
+                ("صلاة الظهر راحة لقلبك", "حان وقت الظهر، جدّد طاقتك بالصلاة."),
+                ("نداء الظهر", "حيّ على الصلاة، حيّ على الفلاح.")
+            ],
+            "العصر": [
+                ("حانت صلاة العصر", "حافظ على صلاة العصر، فهي الصلاة الوسطى."),
+                ("صلاة العصر", "لا تدع يومك يمر دون أن تقف بين يدي ربك."),
+                ("نداء العصر", "حان وقت العصر، تقبل الله منك.")
+            ],
+            "المغرب": [
+                ("حانت صلاة المغرب", "مع غروب الشمس، ارفع يديك بالدعاء."),
+                ("صلاة المغرب", "اختم نهارك بصلاة المغرب وذكر الله."),
+                ("نداء المغرب", "حان وقت المغرب، لا تؤخر صلاتك.")
+            ],
+            "العشاء": [
+                ("حانت صلاة العشاء", "اجعل ختام يومك بين يدي الرحمن."),
+                ("صلاة العشاء", "صلِّ العشاء ونم على طاعة وذكر."),
+                ("نداء العشاء", "حان وقت العشاء، تقبل الله يومك كله.")
+            ]
+        ]
+        let list = variants[name] ?? [("حان الآن وقت صلاة \(name)", "حيّ على الصلاة، حيّ على الفلاح.")]
+        let day = Calendar.current.ordinality(of: .day, in: .era, for: date) ?? 0
+        return list[abs(day) % list.count]
+    }
+
+    static func gentleMorningText(date: Date) -> (title: String, body: String) {
+        let list: [(String, String)] = [
+            ("صباحك ذكر وطمأنينة", "ابدأ صباحك بأذكار الصباح، حصن يومك كله."),
+            ("ذكر الصباح", "أصبحنا وأصبح الملك لله، اقرأ أذكارك الآن."),
+            ("نور الصباح", "دقائق من الذكر تملأ يومك بركة وسكينة.")
+        ]
+        let day = Calendar.current.ordinality(of: .day, in: .era, for: date) ?? 0
+        return list[abs(day) % list.count]
+    }
+
+    static func gentleEveningText(date: Date) -> (title: String, body: String) {
+        let list: [(String, String)] = [
+            ("مساؤك ذكر وسكينة", "اختم نهارك بأذكار المساء، حصن ليلتك."),
+            ("ذكر المساء", "أمسينا وأمسى الملك لله، اقرأ أذكارك الآن."),
+            ("طمأنينة المساء", "دقائق من الذكر قبل غروب يومك.")
+        ]
+        let day = Calendar.current.ordinality(of: .day, in: .era, for: date) ?? 0
+        return list[abs(day) % list.count]
+    }
+
     // MARK: - Adhan at prayer time (app open)
 
-    /// يفحص كل 15 ثانية؛ إذا دخل وقت صلاة والتطبيق مفتوح يُشغَّل الأذان
+    /// يفحص كل 15 ثانية؛ إذا دخل وقت صلاة والتطبيق مفتوح يُشغَّل التكبير فقط
     /// بصوت المؤذن المختار. تنبيه شاشة القفل نفسه بصوت النظام الافتراضي،
     /// لأن iOS يشترط ملف صوت مضمّنًا لا يتجاوز 30 ثانية، ولا نضمّن
     /// تسجيلات مؤذنين محمية الحقوق داخل التطبيق.
@@ -441,17 +582,38 @@ final class PrayerService: NSObject, ObservableObject {
 
     // MARK: - Widget snapshot & Live Activity
 
+    /// آخر وقت دخل (يشمل الشروق) لعرض الويدجت كما طلب المستخدم:
+    /// الفائتة والقادمة بأوقاتهما، مثل الشروق ثم الظهر.
+    private var previousTimeEntry: PrayerTime? {
+        let now = Date()
+        return (yesterdayTimes + todayTimes)
+            .filter { $0.date <= now }
+            .max(by: { $0.date < $1.date })
+    }
+
+    private var nextTimeEntry: PrayerTime? {
+        let now = Date()
+        if let upcoming = todayTimes.first(where: { $0.date > now }) {
+            return upcoming
+        }
+        if let tomorrowFajr {
+            return PrayerTime(name: "الفجر", date: tomorrowFajr, symbol: "sunrise.fill")
+        }
+        return nil
+    }
+
     func updateWidgetSnapshot() {
         // لا نعيد تحميل الـWidget إلا إذا تغيرت البيانات فعليًا.
-        let key = "\(previousPrayer?.name ?? "")|\(nextPrayer?.name ?? "")|\(Int(nextPrayer?.date.timeIntervalSince1970 ?? 0))|\(cityName ?? "")"
+        let key = "\(previousTimeEntry?.name ?? "")|\(nextTimeEntry?.name ?? "")|\(Int(nextTimeEntry?.date.timeIntervalSince1970 ?? 0))|\(cityName ?? "")|\(todayTimes.count)"
         guard key != lastSnapshotKey else { return }
         lastSnapshotKey = key
         let snapshot = PrayerWidgetSnapshot(
             cityName: cityName,
-            previousName: previousPrayer?.name,
-            previousDate: previousPrayer?.date,
-            nextName: nextPrayer?.name,
-            nextDate: nextPrayer?.date,
+            previousName: previousTimeEntry?.name,
+            previousDate: previousTimeEntry?.date,
+            nextName: nextTimeEntry?.name,
+            nextDate: nextTimeEntry?.date,
+            todayTimes: todayTimes.map { PrayerTimeEntry(name: $0.name, date: $0.date) },
             updatedAt: Date()
         )
         PrayerSharedStore.save(snapshot)
@@ -508,11 +670,29 @@ final class PrayerService: NSObject, ObservableObject {
         }
     }
 
-    private func addNotification(id: String, title: String, body: String, date: Date) {
+    private func addNotification(id: String, title: String, body: String,
+                                 date: Date, gentle: Bool = false) {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
-        content.sound = .default
+        // لا critical alerts أبدًا؛ الإشعارات اللطيفة passive تحترم
+        // وضع التركيز ولا توقظ الشاشة، وإشعارات الصلاة active عادية.
+        if gentle || notificationStyle == "silent" {
+            content.interruptionLevel = .passive
+        } else {
+            content.interruptionLevel = .active
+        }
+        switch notificationStyle {
+        case "sound":
+            content.sound = gentle ? nil : .default
+        case "vibrate":
+            // بلا صوت؛ الاهتزاز يتبع إعدادات الجهاز (لا توجد طريقة
+            // رسمية لفرض اهتزاز فقط في الإشعارات المحلية).
+            content.sound = nil
+        default: // silent
+            content.sound = nil
+        }
+        content.relevanceScore = gentle ? 0.3 : 0.8
         let components = Calendar.current.dateComponents(
             [.year, .month, .day, .hour, .minute], from: date
         )
@@ -560,7 +740,22 @@ extension PrayerService: CLLocationManagerDelegate {
 
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateHeading newHeading: CLHeading) {
         Task { @MainActor in
-            heading = newHeading.trueHeading >= 0 ? newHeading.trueHeading : newHeading.magneticHeading
+            headingAccuracy = newHeading.headingAccuracy
+            // الشمال الحقيقي أدق للقبلة؛ المغناطيسي احتياطي فقط.
+            let raw = newHeading.trueHeading >= 0 ? newHeading.trueHeading : newHeading.magneticHeading
+            guard raw >= 0 else { return }
+            if let current = heading {
+                // تنعيم دائري يمنع قفز السهم بين 359 و0.
+                var delta = raw - current
+                if delta > 180 { delta -= 360 }
+                if delta < -180 { delta += 360 }
+                var smoothed = current + delta * 0.35
+                if smoothed < 0 { smoothed += 360 }
+                if smoothed >= 360 { smoothed -= 360 }
+                heading = smoothed
+            } else {
+                heading = raw
+            }
         }
     }
 

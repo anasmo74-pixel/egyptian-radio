@@ -1,21 +1,31 @@
+import AVKit
 import MediaPlayer
 import SwiftUI
 
 struct ContentView: View {
     @AppStorage("nightModeEnabled") private var nightModeEnabled = false
+    @State private var selectedTab = 0
 
     var body: some View {
-        TabView {
+        TabView(selection: $selectedTab) {
             HomeView()
                 .tabItem { Label("الرئيسية", systemImage: "radio.fill") }
+                .tag(0)
             PrayerView()
                 .tabItem { Label("الصلاة", systemImage: "clock.fill") }
+                .tag(1)
             QuranView()
                 .tabItem { Label("المصحف", systemImage: "book.fill") }
+                .tag(2)
             AdhkarView()
                 .tabItem { Label("الأذكار", systemImage: "hand.raised.fill") }
+                .tag(3)
             QiblaView()
                 .tabItem { Label("القبلة", systemImage: "location.north.fill") }
+                .tag(4)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .openAdhkarTab)) { _ in
+            selectedTab = 3
         }
         .tint(Theme.green)
         // الوضع الليلي الهادئ: مظهر داكن مريح للعين ليلًا.
@@ -25,22 +35,37 @@ struct ContentView: View {
 
 struct HomeView: View {
     @AppStorage("nightModeEnabled") private var nightModeEnabled = false
+    @AppStorage("interfaceMode") private var interfaceModeRaw = InterfaceMode.full.rawValue
     @EnvironmentObject private var player: RadioPlayer
     @EnvironmentObject private var prayer: PrayerService
+    @State private var showingSettings = false
+    @State private var videoStation: Station?
     @State private var showingFavoritesOnly = false
     @State private var showingSleepPicker = false
     @State private var searchText = ""
+    @State private var smartDestination: String?
+
+    private var interfaceMode: InterfaceMode {
+        InterfaceMode(rawValue: interfaceModeRaw) ?? .full
+    }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 20) {
-                    nextPrayerCard
+                    HomeHeaderCard()
+                    SmartCardsView { id in smartDestination = id }
                     nowPlayingCard
-                    taraweehSection
-                    nightSection
-                    filterBar
-                    stationSections
+                    if interfaceMode == .full {
+                        PrayerTimelineView()
+                        haramainSection
+                        taraweehSection
+                        nightSection
+                        filterBar
+                        stationSections
+                    } else {
+                        simpleShortcuts
+                    }
                     waqfFooter
                 }
                 .padding()
@@ -56,6 +81,25 @@ struct HomeView: View {
                         Label(sleepLabel, systemImage: "moon.zzz.fill")
                     }
                 }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        showingSettings = true
+                    } label: {
+                        Label("الإعدادات", systemImage: "gearshape.fill")
+                    }
+                }
+            }
+            .sheet(isPresented: $showingSettings) {
+                SettingsView()
+            }
+            .sheet(isPresented: Binding(
+                get: { smartDestination != nil },
+                set: { if !$0 { smartDestination = nil } }
+            )) {
+                smartDestinationView
+            }
+            .fullScreenCover(item: $videoStation) { station in
+                LiveVideoView(station: station)
             }
             .confirmationDialog("مؤقّت النوم", isPresented: $showingSleepPicker, titleVisibility: .visible) {
                 ForEach([15, 30, 45, 60, 90], id: \.self) { minutes in
@@ -77,49 +121,90 @@ struct HomeView: View {
         return "النوم"
     }
 
-    // MARK: - Next prayer
-
-    private var nextPrayerCard: some View {
-        VStack(spacing: 6) {
-            Text(hijriDateString())
-                .font(.subheadline.bold())
-                .foregroundStyle(Theme.gold)
-            if let next = prayer.nextPrayer {
-                TimelineView(.periodic(from: .now, by: 1)) { context in
-                    VStack(spacing: 2) {
-                        Text("صلاة \(next.name) · \(timeString(next.date))")
-                            .font(.title3.bold())
-                            .foregroundStyle(.white)
-                        Text(countdownString(to: next.date, from: context.date))
-                            .font(.headline)
-                            .foregroundStyle(.white.opacity(0.85))
+    /// وجهة البطاقة الذكية المضغوطة.
+    @ViewBuilder
+    private var smartDestinationView: some View {
+        NavigationStack {
+            Group {
+                switch smartDestination {
+                case "morning":
+                    AzkarListView(title: "أذكار الصباح", items: AdhkarData.morning)
+                case "evening":
+                    AzkarListView(title: "أذكار المساء", items: AdhkarData.evening)
+                case "kahf":
+                    if let kahf = Surah.all.first(where: { $0.number == 18 }) {
+                        SurahDetailView(surah: kahf, reciter: Reciter.all[0])
+                    } else {
+                        AzkarSectionsView()
                     }
+                default:
+                    DuaCardView()
                 }
-                if let city = prayer.cityName {
-                    Text(city)
-                        .font(.caption)
-                        .foregroundStyle(.white.opacity(0.75))
+            }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("إغلاق") { smartDestination = nil }
                 }
-            } else {
-                Text("فعّل الموقع من تبويب الصلاة لعرض مواقيت الصلاة")
-                    .font(.subheadline)
-                    .foregroundStyle(.white.opacity(0.9))
-                    .multilineTextAlignment(.center)
             }
         }
-        .padding()
-        .frame(maxWidth: .infinity)
-        .background(Theme.green, in: RoundedRectangle(cornerRadius: 24))
+        .environment(\.layoutDirection, .rightToLeft)
+    }
+
+    /// اختصارات الوضع المبسّط الهادئ.
+    private var simpleShortcuts: some View {
+        VStack(spacing: 12) {
+            Button {
+                player.playQuranRadio()
+            } label: {
+                Label("إذاعة القرآن الكريم من القاهرة", systemImage: "radio.fill")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(Theme.green)
+
+            HStack(spacing: 12) {
+                NavigationLink {
+                    MushafPaperView()
+                } label: {
+                    Label("المصحف", systemImage: "book.fill")
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                }
+                .buttonStyle(.bordered)
+                NavigationLink {
+                    AzkarSectionsView()
+                } label: {
+                    Label("الأذكار", systemImage: "hand.raised.fill")
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                }
+                .buttonStyle(.bordered)
+            }
+            .tint(Theme.green)
+
+            Button {
+                interfaceModeRaw = InterfaceMode.full.rawValue
+            } label: {
+                Label("التبديل إلى الوضع الكامل", systemImage: "square.grid.2x2.fill")
+                    .font(.subheadline)
+            }
+        }
     }
 
     // MARK: - Now playing
 
     private var nowPlayingCard: some View {
         VStack(spacing: 16) {
-            Image(systemName: player.nowSymbol)
-                .font(.system(size: 54))
-                .foregroundStyle(Theme.gold)
+            Image(player.nowArtworkName)
+                .resizable()
+                .scaledToFill()
+                .frame(width: 168, height: 168)
+                .clipShape(RoundedRectangle(cornerRadius: 24))
+                .shadow(radius: 6, y: 3)
                 .padding(.top, 8)
+                .accessibilityLabel(player.nowTitle)
 
             VStack(spacing: 4) {
                 Text(player.nowTitle)
@@ -214,6 +299,59 @@ struct HomeView: View {
         return String(format: "%d:%02d", total / 60, total % 60)
     }
 
+    // MARK: - Haramain live video
+
+    /// بث الحرمين فيديو وصوت داخل التطبيق، مع خيار الصوت فقط.
+    private var haramainSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("بث الحرمين مباشرة · فيديو وصوت")
+                .font(.headline)
+                .foregroundStyle(Theme.green)
+            ForEach(haramainStations) { station in
+                HStack(spacing: 12) {
+                    Image(station.artworkName)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 56, height: 56)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(station.name).font(.body.weight(.semibold))
+                        Text(station.subtitle)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    VStack(spacing: 6) {
+                        Button {
+                            videoStation = station
+                        } label: {
+                            Label("فيديو", systemImage: "play.rectangle.fill")
+                                .font(.caption.bold())
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(Theme.green)
+                        Button {
+                            player.play(station)
+                        } label: {
+                            Label("صوت فقط", systemImage: "speaker.wave.2.fill")
+                                .font(.caption)
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                }
+                .padding(12)
+                .background(Color(.secondarySystemGroupedBackground),
+                            in: RoundedRectangle(cornerRadius: 16))
+            }
+        }
+    }
+
+    private var haramainStations: [Station] {
+        ["makkah-live", "madinah-live"].compactMap { id in
+            Station.all.first(where: { $0.id == id })
+        }
+    }
+
     // MARK: - Taraweeh live (Ramadan)
 
     /// بث صلاة التراويح في رمضان من أشهر الأماكن.
@@ -231,7 +369,19 @@ struct HomeView: View {
                 .foregroundStyle(.secondary)
             VStack(spacing: 0) {
                 ForEach(taraweehStations) { station in
-                    StationRow(station: station)
+                    HStack(spacing: 8) {
+                        StationRow(station: station)
+                        if station.videoURL != nil {
+                            Button {
+                                videoStation = station
+                            } label: {
+                                Label("فيديو", systemImage: "play.rectangle.fill")
+                                    .font(.caption.bold())
+                            }
+                            .buttonStyle(.bordered)
+                            .padding(.trailing, 12)
+                        }
+                    }
                     if station.id != taraweehStations.last?.id {
                         Divider().padding(.leading, 56)
                     }
@@ -422,4 +572,240 @@ private struct VolumeView: UIViewRepresentable {
         .environmentObject(RadioPlayer())
         .environmentObject(PrayerService())
         .environment(\.layoutDirection, .rightToLeft)
+}
+
+// MARK: - الإعدادات
+
+struct SettingsView: View {
+    @EnvironmentObject private var prayer: PrayerService
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage("nightModeEnabled") private var nightModeEnabled = false
+    @AppStorage("interfaceMode") private var interfaceModeRaw = InterfaceMode.full.rawValue
+    @ObservedObject private var adhanPlayer = AdhanPlayer.shared
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("شاشة القفل والويدجتات") {
+                    Toggle("مؤقّت الصلاة على شاشة القفل", isOn: $prayer.liveActivityEnabled)
+                    Text("اختياري ولا يعمل إلا إذا فعّلته بنفسك. يظهر عدّاد الصلاة القادمة ودعاء عندما تقترب الصلاة (خلال 3 ساعات) والتطبيق مفتوح.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    Text("لإضافة ويدجت: اضغط مطولًا على الشاشة الرئيسية أو شاشة القفل، ثم +، وابحث عن «راديو مصر». ستجد ويدجتات مستقلة: مواقيت الصلاة، دعاء، آية اليوم، ذكر وأذكار، هجري ورمضان، واستمع الآن، بأحجام وأشكال متعددة.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+
+                Section("التنبيهات") {
+                    if !prayer.notificationsAuthorized {
+                        Button {
+                            prayer.requestNotificationPermission()
+                        } label: {
+                            Label("تفعيل الإشعارات", systemImage: "bell.fill")
+                        }
+                    }
+                    Toggle("تنبيه عند كل صلاة", isOn: $prayer.prayerAlertsEnabled)
+                    Toggle("تنبيه قبل الصلاة بـ5 دقائق", isOn: $prayer.prePrayerAlertsEnabled)
+                    Toggle("إشعار ذكر الصباح", isOn: $prayer.morningDhikrAlertEnabled)
+                    Toggle("إشعار ذكر المساء", isOn: $prayer.eveningDhikrAlertEnabled)
+                    Toggle("ذكر بعد كل صلاة (بعد 15 دقيقة)", isOn: $prayer.afterPrayerAlertsEnabled)
+                    Toggle("سورة الكهف يوم الجمعة", isOn: $prayer.kahfAlertEnabled)
+                    Toggle("صلاة الضحى", isOn: $prayer.duhaAlertEnabled)
+                    Toggle("قيام الليل (الثلث الأخير)", isOn: $prayer.qiyamAlertEnabled)
+                    Picker("أسلوب الإشعارات", selection: $prayer.notificationStyle) {
+                        Text("صوت").tag("sound")
+                        Text("اهتزاز فقط").tag("vibrate")
+                        Text("صامت").tag("silent")
+                    }
+                    Picker("حد الإشعارات في اليوم", selection: $prayer.maxNotificationsPerDay) {
+                        Text("5 إشعارات").tag(5)
+                        Text("8 إشعارات").tag(8)
+                        Text("12 إشعارًا").tag(12)
+                    }
+                    Text("إشعارات لطيفة بعناوين هادئة، تحترم وضع التركيز، ولا إشعارات ليلية مزعجة إلا الفجر وقيام الليل إن فعّلتهما. الاهتزاز يتبع إعدادات جهازك.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+
+                Section("التكبير عند دخول الوقت") {
+                    Toggle("تشغيل التكبير عند دخول الوقت", isOn: $prayer.adhanEnabled)
+                    Picker("صوت التكبير (المؤذن)", selection: $prayer.selectedAdhanID) {
+                        ForEach(AdhanVoice.all) { voice in
+                            Text(voice.name).tag(voice.id)
+                        }
+                    }
+                    Button {
+                        adhanPlayer.togglePreview(prayer.selectedAdhanVoice)
+                    } label: {
+                        Label(adhanPlayer.isPlaying ? "إيقاف التكبير" : "اسمع التكبير",
+                              systemImage: adhanPlayer.isPlaying ? "stop.circle.fill" : "play.circle.fill")
+                    }
+                    Text("١٣ مؤذنًا بأصوات مختلفة: الحرمان والأقصى ومصر وحلب، ومشاري راشد العفاسي وأحمد النفيس ومنصور الزهراني ومصطفى أوزجان من تركيا وغيرهم. عند دخول الوقت يشتغل تكبير قصير «الله أكبر» فقط بصوت المؤذن اللي تختاره والتطبيق مفتوح — لا أذان كامل. تنبيه شاشة القفل والتطبيق مغلق بصوت النظام.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+
+                Section("الصلاة والموقع") {
+                    Picker("طريقة الحساب", selection: $prayer.methodID) {
+                        ForEach(CalculationMethod.all) { method in
+                            Text(method.name).tag(method.id)
+                        }
+                    }
+                    if let city = prayer.cityName {
+                        LabeledContent("المدينة", value: city)
+                    }
+                    Button {
+                        prayer.requestLocationPermission()
+                        prayer.start()
+                    } label: {
+                        Label("تحديث الموقع والمواقيت", systemImage: "location.fill")
+                    }
+                }
+
+                Section("المظهر") {
+                    Picker("وضع الواجهة", selection: $interfaceModeRaw) {
+                        ForEach(InterfaceMode.allCases) { mode in
+                            Text(mode.title).tag(mode.rawValue)
+                        }
+                    }
+                    Text((InterfaceMode(rawValue: interfaceModeRaw) ?? .full).detail)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    Toggle("الوضع الليلي الهادئ", isOn: $nightModeEnabled)
+                }
+
+                Section("عن التطبيق") {
+                    Label("وقف لله تعالى", systemImage: "moon.stars.fill")
+                        .foregroundStyle(Theme.green)
+                    Text("هذا التطبيق وقف لله تعالى، ومجاني بالكامل. لا إعلانات ولا أي طلب دفع.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    LabeledContent("الإصدار", value: appVersion)
+                }
+            }
+            .navigationTitle("الإعدادات")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("تم") { dismiss() }
+                }
+            }
+        }
+        .environment(\.layoutDirection, .rightToLeft)
+    }
+
+    private var appVersion: String {
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "2"
+        return "\(version) (\(build))"
+    }
+}
+
+// MARK: - بث فيديو مباشر داخل التطبيق (الحرمين والتراويح)
+
+struct LiveVideoView: View {
+    @EnvironmentObject private var player: RadioPlayer
+    @Environment(\.dismiss) private var dismiss
+    let station: Station
+    @State private var videoPlayer: AVPlayer?
+    @State private var failed = false
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 16) {
+                if let videoPlayer {
+                    VideoPlayer(player: videoPlayer)
+                        .aspectRatio(16 / 9, contentMode: .fit)
+                        .clipShape(RoundedRectangle(cornerRadius: 16))
+                } else {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 16)
+                            .fill(Color.black.opacity(0.85))
+                            .aspectRatio(16 / 9, contentMode: .fit)
+                        if failed {
+                            VStack(spacing: 8) {
+                                Image(systemName: "wifi.slash")
+                                    .font(.title)
+                                    .foregroundStyle(.white)
+                                Text("تعذّر تحميل البث، تأكد من الإنترنت وحاول مرة أخرى.")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.white)
+                                    .multilineTextAlignment(.center)
+                                Button("إعادة المحاولة") { start() }
+                                    .buttonStyle(.borderedProminent)
+                                    .tint(Theme.green)
+                            }
+                            .padding()
+                        } else {
+                            ProgressView().tint(.white)
+                        }
+                    }
+                }
+
+                VStack(spacing: 4) {
+                    Text(station.name)
+                        .font(.title3.bold())
+                        .foregroundStyle(Theme.green)
+                    Text(station.subtitle)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    Label("بث مباشر فيديو وصوت داخل التطبيق", systemImage: "dot.radiowaves.left.and.right")
+                        .font(.footnote.bold())
+                        .foregroundStyle(Theme.gold)
+                }
+
+                Button {
+                    // الصوت فقط: نغلق الفيديو ونشغّل المحطة في الخلفية.
+                    dismiss()
+                    player.play(station)
+                } label: {
+                    Label("الاستماع صوتًا فقط في الخلفية", systemImage: "speaker.wave.2.fill")
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 4)
+                }
+                .buttonStyle(.bordered)
+                .tint(Theme.green)
+
+                Spacer()
+            }
+            .padding()
+            .navigationTitle("بث مباشر")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("إغلاق") { dismiss() }
+                }
+            }
+            .onAppear { start() }
+            .onDisappear {
+                videoPlayer?.pause()
+                videoPlayer = nil
+            }
+        }
+        .environment(\.layoutDirection, .rightToLeft)
+    }
+
+    private func start() {
+        failed = false
+        guard let url = station.videoURL else {
+            failed = true
+            return
+        }
+        // إيقاف صوت الراديو حتى لا يتداخل مع صوت الفيديو.
+        if player.isPlaying || player.isBuffering {
+            player.pause()
+        }
+        let item = AVPlayerItem(url: url)
+        let avPlayer = AVPlayer(playerItem: item)
+        avPlayer.allowsExternalPlayback = true
+        videoPlayer = avPlayer
+        avPlayer.play()
+        // إن لم يبدأ التشغيل خلال 12 ثانية نعرض إعادة المحاولة.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 12) {
+            if let current = videoPlayer, current.timeControlStatus == .paused,
+               current.currentItem?.status == .failed {
+                failed = true
+                videoPlayer = nil
+            }
+        }
+    }
 }

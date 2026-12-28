@@ -1,5 +1,16 @@
 import SwiftUI
 
+extension DateFormatter {
+    /// اسم الشهر الهجري والسنة، مثل «رجب 1448 هـ».
+    static let hijriMonth: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .islamicUmmAlQura)
+        formatter.locale = Locale(identifier: "ar")
+        formatter.dateFormat = "MMMM yyyy 'هـ'"
+        return formatter
+    }()
+}
+
 // MARK: - ختمة القرآن بمتابعة يومية
 
 struct KhatmahView: View {
@@ -195,31 +206,85 @@ struct HijriCalendarView: View {
         IslamicOccasion.all.first(where: { $0.name == "أول رمضان" }) ?? IslamicOccasion.all[5]
     }
 
+    /// نسبة اقتراب رمضان خلال السنة الهجرية (للحلقة البصرية).
+    private func ramadanProgress(daysLeft: Int) -> Double {
+        min(1, max(0.02, 1 - Double(daysLeft) / 354))
+    }
+
+    /// شبكة الشهر الهجري الحالي مع تمييز اليوم.
+    private var hijriMonthGrid: some View {
+        let calendar = Calendar(identifier: .islamicUmmAlQura)
+        let now = Date()
+        let today = calendar.component(.day, from: now)
+        let daysInMonth = calendar.range(of: .day, in: .month, for: now)?.count ?? 30
+        let monthName = DateFormatter.hijriMonth.string(from: now)
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: 7)
+        return VStack(spacing: 8) {
+            Text(monthName)
+                .font(.subheadline.bold())
+                .foregroundStyle(Theme.gold)
+            LazyVGrid(columns: columns, spacing: 6) {
+                ForEach(1...daysInMonth, id: \.self) { day in
+                    Text("\(day)")
+                        .font(.caption.bold())
+                        .frame(width: 34, height: 34)
+                        .foregroundStyle(day == today ? .white : .primary)
+                        .background(day == today ? Theme.green : Theme.green.opacity(0.08),
+                                    in: Circle())
+                }
+            }
+        }
+    }
+
     var body: some View {
         List {
             Section {
-                VStack(spacing: 6) {
+                VStack(spacing: 14) {
                     Text(hijriDateString())
                         .font(.headline)
                         .foregroundStyle(Theme.green)
+
+                    hijriMonthGrid
+
                     if let days = ramadan.daysRemaining(), let date = ramadan.nextDate() {
-                        if days == 0 {
-                            Text("رمضان اليوم، تقبل الله صيامكم وقيامكم")
-                                .font(.title3.bold())
-                        } else {
-                            Text("متبقي على رمضان \(days) يوم")
-                                .font(.title3.bold())
+                        ZStack {
+                            Circle()
+                                .stroke(Theme.gold.opacity(0.2), lineWidth: 12)
+                            Circle()
+                                .trim(from: 0, to: ramadanProgress(daysLeft: days))
+                                .stroke(Theme.gold,
+                                        style: StrokeStyle(lineWidth: 12, lineCap: .round))
+                                .rotationEffect(.degrees(-90))
+                            VStack(spacing: 2) {
+                                Image(systemName: "moon.stars.fill")
+                                    .foregroundStyle(Theme.gold)
+                                if days == 0 {
+                                    Text("رمضان اليوم")
+                                        .font(.headline.bold())
+                                        .foregroundStyle(Theme.green)
+                                } else {
+                                    Text("\(days)")
+                                        .font(.system(size: 40, weight: .bold))
+                                        .foregroundStyle(Theme.green)
+                                    Text("يوم على رمضان")
+                                        .font(.caption.bold())
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                        .frame(width: 150, height: 150)
+                        if days > 0 {
                             Text("الموافق تقريبًا \(date.formatted(date: .long, time: .omitted))")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
                         Text("اللهم بلغنا رمضان")
-                            .font(.subheadline)
+                            .font(.subheadline.bold())
                             .foregroundStyle(Theme.gold)
                     }
                 }
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 6)
+                .padding(.vertical, 8)
             }
 
             Section("المناسبات الإسلامية القادمة") {

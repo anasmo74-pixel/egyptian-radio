@@ -3,6 +3,10 @@ import Combine
 import MediaPlayer
 import UIKit
 
+extension Notification.Name {
+    static let openAdhkarTab = Notification.Name("openAdhkarTab")
+}
+
 @MainActor
 final class RadioPlayer: ObservableObject {
     static let shared = RadioPlayer()
@@ -14,6 +18,7 @@ final class RadioPlayer: ObservableObject {
     @Published private(set) var nowTitle: String = Station.all[0].name
     @Published private(set) var nowSubtitle: String = Station.all[0].subtitle
     @Published private(set) var nowSymbol: String = Station.all[0].symbol
+    @Published private(set) var nowArtworkName: String = Station.all[0].artworkName
     @Published private(set) var currentSurahNumber: Int?
     @Published private(set) var currentReciterID: String?
     @Published private(set) var isPlaying = false
@@ -48,6 +53,7 @@ final class RadioPlayer: ObservableObject {
             nowTitle = station.name
             nowSubtitle = station.subtitle
             nowSymbol = station.symbol
+            nowArtworkName = station.artworkName
             currentURL = station.streamURL
         }
         configureAudioSession()
@@ -68,6 +74,7 @@ final class RadioPlayer: ObservableObject {
         nowTitle = station.name
         nowSubtitle = station.subtitle
         nowSymbol = station.symbol
+        nowArtworkName = station.artworkName
         currentURL = station.streamURL
         UserDefaults.standard.set(station.id, forKey: lastStationKey)
         didRetry = false
@@ -88,15 +95,23 @@ final class RadioPlayer: ObservableObject {
         nowTitle = quran.name
         nowSubtitle = quran.subtitle
         nowSymbol = quran.symbol
+        nowArtworkName = quran.artworkName
         currentURL = quran.streamURL
         didRetry = false
         startStream()
     }
 
-    /// رابط egyptianradio://play-quran من الاختصارات يفتح التطبيق ويشغّل.
+    /// روابط egyptianradio:// من الاختصارات والويدجتات.
     func handle(url: URL) {
-        guard url.scheme == "egyptianradio", url.host == "play-quran" else { return }
-        playQuranRadio()
+        guard url.scheme == "egyptianradio" else { return }
+        switch url.host {
+        case "play-quran":
+            playQuranRadio()
+        case "adhkar":
+            NotificationCenter.default.post(name: .openAdhkarTab, object: nil)
+        default:
+            break
+        }
     }
 
     // MARK: - Surah playback
@@ -112,6 +127,7 @@ final class RadioPlayer: ObservableObject {
         nowTitle = "سورة \(name)"
         nowSubtitle = reciter.name
         nowSymbol = "book.fill"
+        nowArtworkName = "ArtworkReciters"
         currentURL = reciter.surahURL(number)
         currentTime = 0
         duration = 0
@@ -407,6 +423,15 @@ final class RadioPlayer: ObservableObject {
         }
     }
 
+    private static var artworkCache: [String: UIImage] = [:]
+
+    private static func artworkImage(named name: String) -> UIImage? {
+        if let cached = artworkCache[name] { return cached }
+        guard let image = UIImage(named: name) else { return nil }
+        artworkCache[name] = image
+        return image
+    }
+
     private func updateNowPlaying() {
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: nowTitle,
@@ -419,7 +444,9 @@ final class RadioPlayer: ObservableObject {
             info[MPMediaItemPropertyPlaybackDuration] = duration
             info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = currentTime
         }
-        if let image = UIImage(named: "AppIcon") ?? UIImage(systemName: "radio.fill") {
+        // صورة 1200×1200 من أصول التطبيق؛ لا نستخدم أيقونة SF صغيرة
+        // لأنها تظهر مكبّرة ومبكسلة على شاشة القفل.
+        if let image = Self.artworkImage(named: nowArtworkName) {
             info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
         }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
